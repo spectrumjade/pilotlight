@@ -49,7 +49,7 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 
 - [x] No WiFi settings: MicroLink isn't started.
 - [x] No auth key: once WiFi is up, the log shows the login link; approving it adds the device and it connects.
-- [ ] Login link on a fresh node from the web UI (no auth key, device removed from the tailnet first): the *Log in to Tailscale* button and link, then connected without reloading.
+- [x] Login link on a fresh node from the web UI (erased, WiFi set over Improv, no auth key): the *Log in to Tailscale* button worked and Status switched to connected without reloading.
 - [ ] With an auth key: joins without interaction.
 - [ ] A revoked or expired key: `auth failed` with a hint, triple-blink LED, Status says so.
 - [x] After a restart, rejoins with the stored node key (connected ~11 s after boot).
