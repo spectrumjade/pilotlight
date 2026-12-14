@@ -99,6 +99,17 @@ typedef struct {
  * couldn't scan (e.g. busy connecting). */
 int pl_uplink_wifi_scan(pl_wifi_scan_entry_t *out, int max);
 
+/* Rescue / provisioning access point (docs/DESIGN.md 8.1), alongside the
+ * station: WPA2, 192.168.4.1/24, DHCP offers the device as router and DNS
+ * (so phones show their captive-portal page; the forwarding guard keeps AP
+ * clients from reaching anything but the device). The AP follows the
+ * station's channel, and station scans briefly interrupt it. */
+esp_err_t pl_uplink_wifi_ap_start(const char *ssid, const char *psk);
+esp_err_t pl_uplink_wifi_ap_stop(void);
+bool pl_uplink_wifi_ap_on(void);
+int pl_uplink_wifi_ap_clients(void);
+uint32_t pl_uplink_wifi_ap_ip(void);     /* host byte order; 0 when off */
+
 /* Hostname for DHCP, taken from the next lease renewal on. */
 void pl_uplink_wifi_set_hostname(const char *hostname);
 

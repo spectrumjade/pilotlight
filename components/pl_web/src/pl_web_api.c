@@ -18,6 +18,7 @@
 #include "pl_diag.h"
 #include "pl_fwd_guard.h"
 #include "pl_ota.h"
+#include "pl_recovery.h"
 #include "pl_settings.h"
 #include "pl_text.h"
 #include "pl_ts.h"
@@ -67,17 +68,6 @@ static cJSON *changes_json(unsigned bits) {
     return a;
 }
 
-/* Run fn after the response has gone out. */
-static void later(void (*fn)(void *), uint32_t ms) {
-    esp_timer_handle_t t;
-    esp_timer_create_args_t a = { .callback = fn, .name = "pl_web_later" };
-    if (esp_timer_create(&a, &t) == ESP_OK) esp_timer_start_once(t, (uint64_t)ms * 1000);
-}
-
-static void do_restart(void *arg) {
-    (void)arg;
-    esp_restart();
-}
 
 /* ---- health, login ---- */
 
@@ -91,6 +81,18 @@ static esp_err_t h_health(httpd_req_t *req) {
         cJSON_AddBoolToObject(doc, "ok", true);
         cJSON_AddStringToObject(doc, "ts_state", ts->running ? pl_ts_state_name(ts->state) : "stopped");
         cJSON_AddNumberToObject(doc, "uptime", (double)pl_web_now_s());
+        if (r.cls == PL_WEB_RESCUE) {
+            /* on the rescue AP (whose users have its password): what setup needs to show */
+            bool prov = pl_settings_is_provisioned();
+            cJSON_AddBoolToObject(doc, "setup", !prov);
+            cJSON_AddBoolToObject(doc, "provisioned", prov);
+            pl_uplink_info_t ui;
+            if (pl_uplink_get_info(&ui) && ui.up) {
+                add_ipv4(doc, "lan_ip", ui.ipv4);
+                cJSON_AddStringToObject(doc, "ssid", ui.ssid);
+            }
+            if (ts->auth_url[0]) cJSON_AddStringToObject(doc, "auth_url", ts->auth_url);
+        }
     }
     free(ts);
     return pl_web_send_json(req, "200 OK", doc);
@@ -254,6 +256,46 @@ static void add_uplink(cJSON *doc) {
     }
 }
 
+static void add_recovery(cJSON *doc) {
+    pl_recovery_info_t *i = malloc(sizeof(*i));
+    cJSON *rc = i ? cJSON_AddObjectToObject(doc, "recovery") : NULL;
+    if (!rc) {
+        free(i);
+        return;
+    }
+    pl_recovery_get_info(i);
+    cJSON_AddNumberToObject(rc, "failed_boots", i->failed_boots);
+    cJSON_AddStringToObject(rc, "boot_settings", i->boot_settings);
+    cJSON_AddBoolToObject(rc, "safe_mode", i->safe_mode);
+    if (i->pending) {
+        cJSON *p = cJSON_AddObjectToObject(rc, "pending");
+        if (p) {
+            cJSON_AddNumberToObject(p, "revert_in_s", i->pending_left_s);
+            cJSON_AddBoolToObject(p, "needs_connect", i->pending_needs_connect);
+            cJSON_AddBoolToObject(p, "needs_confirm", i->pending_needs_confirm);
+        }
+    } else {
+        cJSON_AddNullToObject(rc, "pending");
+    }
+    cJSON_AddBoolToObject(rc, "have_lkg", i->have_lkg);
+    cJSON_AddBoolToObject(rc, "lkg_is_current", i->lkg_same);
+    cJSON_AddBoolToObject(rc, "have_reverted", i->have_revfrom);
+    cJSON_AddStringToObject(rc, "last_event", i->last_event);
+    cJSON_AddNumberToObject(rc, "reboot_in_s", i->reboot_in_s);
+    cJSON_AddNumberToObject(rc, "tailscale_restarts", i->ml_restarts);
+    cJSON *ap = cJSON_AddObjectToObject(rc, "rescue_ap");
+    if (ap) {
+        cJSON_AddBoolToObject(ap, "on", i->ap_on);
+        cJSON_AddStringToObject(ap, "reason", pl_ap_reason_name(i->ap_reason));
+        cJSON_AddStringToObject(ap, "ssid", i->ap_ssid);
+        cJSON_AddStringToObject(ap, "password", i->ap_psk);
+        cJSON_AddNumberToObject(ap, "clients", i->ap_clients);
+        cJSON_AddNumberToObject(ap, "off_in_s", i->ap_off_in_s);
+    }
+    memset(i, 0, sizeof(*i));
+    free(i);
+}
+
 static esp_err_t h_status(httpd_req_t *req) {
     pl_web_req_t r;
     if (pl_web_begin(req, PL_EP_AUTH, PL_BODY_NONE, &r) != ESP_OK) return ESP_OK;
@@ -280,6 +322,7 @@ static esp_err_t h_status(httpd_req_t *req) {
     add_firmware(doc);
     add_tailscale(doc);
     add_uplink(doc);
+    add_recovery(doc);
     return pl_web_send_json(req, "200 OK", doc);
 }
 
@@ -292,17 +335,25 @@ static esp_err_t h_settings_get(httpd_req_t *req) {
 }
 
 /* Shared tail of PATCH and import. */
-static esp_err_t send_apply_result(httpd_req_t *req, esp_err_t err, const pl_errors_t *e, unsigned changes) {
+static esp_err_t send_apply_result(httpd_req_t *req, esp_err_t err, const pl_errors_t *e, const pl_apply_result_t *res) {
     if (err == ESP_ERR_INVALID_ARG) return pl_web_send_errors(req, e);
+    if (err == ESP_ERR_INVALID_STATE) {
+        return pl_web_send_error(req, "409 Conflict",
+                                 "another change is still on trial: wait until it is kept or undone");
+    }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Saving settings: %s", esp_err_to_name(err));
         return pl_web_send_error(req, "500 Internal Server Error", "couldn't save the settings");
     }
     cJSON *doc = cJSON_CreateObject();
     if (doc) {
-        cJSON_AddBoolToObject(doc, "applied", changes != 0);
-        cJSON *c = changes_json(changes);
+        cJSON_AddBoolToObject(doc, "applied", res->changes != 0);
+        cJSON *c = changes_json(res->changes);
         if (c) cJSON_AddItemToObject(doc, "changes", c);
+        if (res->revert_in_s) {
+            cJSON_AddNumberToObject(doc, "revert_in_s", res->revert_in_s);
+            cJSON_AddBoolToObject(doc, "needs_confirm", res->needs_confirm);
+        }
     }
     return pl_web_send_json(req, "200 OK", doc);
 }
@@ -313,11 +364,11 @@ static esp_err_t h_settings_patch(httpd_req_t *req) {
     cJSON *patch = pl_web_read_json(req, BODY_MAX);
     if (!patch) return ESP_OK;
     pl_errors_t *e = calloc(1, sizeof(*e));
-    unsigned changes = 0;
-    esp_err_t err = e ? pl_settings_patch(patch, e, &changes) : ESP_ERR_NO_MEM;
+    pl_apply_result_t res;
+    esp_err_t err = e ? pl_recovery_apply(patch, false, PL_APPLY_REMOTE, e, &res) : ESP_ERR_NO_MEM;
     cJSON_Delete(patch);
-    if (err == ESP_OK && changes) ESP_LOGI(TAG, "Settings changed over the web (%s)", pl_web_class_name(r.cls));
-    esp_err_t ret = send_apply_result(req, err, e, changes);
+    if (err == ESP_OK && res.changes) ESP_LOGI(TAG, "Settings changed over the web (%s)", pl_web_class_name(r.cls));
+    esp_err_t ret = send_apply_result(req, err, e, &res);
     free(e);
     return ret;
 }
@@ -342,12 +393,118 @@ static esp_err_t h_settings_import(httpd_req_t *req) {
     cJSON *doc = pl_web_read_json(req, BODY_MAX);
     if (!doc) return ESP_OK;
     pl_errors_t *e = calloc(1, sizeof(*e));
-    unsigned changes = 0;
-    esp_err_t err = e ? pl_settings_import_doc(doc, e, &changes) : ESP_ERR_NO_MEM;
+    pl_apply_result_t res;
+    esp_err_t err = e ? pl_recovery_apply(doc, true, PL_APPLY_REMOTE, e, &res) : ESP_ERR_NO_MEM;
     cJSON_Delete(doc);
     if (err == ESP_OK) ESP_LOGI(TAG, "Settings imported over the web");
-    esp_err_t ret = send_apply_result(req, err, e, changes);
+    esp_err_t ret = send_apply_result(req, err, e, &res);
     free(e);
+    return ret;
+}
+
+static esp_err_t h_settings_confirm(httpd_req_t *req) {
+    pl_web_req_t r;
+    if (pl_web_begin(req, PL_EP_AUTH, PL_BODY_JSON, &r) != ESP_OK) return ESP_OK;
+    if (pl_recovery_confirm() != ESP_OK) return pl_web_send_error(req, "404 Not Found", "nothing to confirm");
+    ESP_LOGI(TAG, "Change confirmed over the web (%s)", pl_web_class_name(r.cls));
+    return pl_web_send_ok(req);
+}
+
+static esp_err_t h_settings_revert(httpd_req_t *req) {
+    pl_web_req_t r;
+    if (pl_web_begin(req, PL_EP_AUTH, PL_BODY_JSON, &r) != ESP_OK) return ESP_OK;
+    if (pl_recovery_revert_now() != ESP_OK) return pl_web_send_error(req, "404 Not Found", "no change is on trial");
+    return pl_web_send_ok(req);       /* the device restarts shortly */
+}
+
+static esp_err_t h_settings_restore_reverted(httpd_req_t *req) {
+    pl_web_req_t r;
+    if (pl_web_begin(req, PL_EP_AUTH, PL_BODY_JSON, &r) != ESP_OK) return ESP_OK;
+    pl_errors_t *e = calloc(1, sizeof(*e));
+    pl_apply_result_t res;
+    esp_err_t err = e ? pl_recovery_restore_reverted(e, &res) : ESP_ERR_NO_MEM;
+    esp_err_t ret = err == ESP_ERR_NOT_FOUND ? pl_web_send_error(req, "404 Not Found", "nothing was reverted")
+                                             : send_apply_result(req, err, e, &res);
+    free(e);
+    return ret;
+}
+
+/* Safe mode: {"from": "cur" | "lkg" | "revfrom"} */
+static esp_err_t h_recovery_restore(httpd_req_t *req) {
+    pl_web_req_t r;
+    if (pl_web_begin(req, PL_EP_AUTH, PL_BODY_JSON, &r) != ESP_OK) return ESP_OK;
+    cJSON *body = pl_web_read_json(req, 256);
+    if (!body) return ESP_OK;
+    const char *from = json_str(body, "from");
+    esp_err_t err = pl_recovery_restore(from ? from : "");
+    cJSON_Delete(body);
+    if (err == ESP_ERR_INVALID_ARG) return pl_web_send_error(req, "422 Unprocessable Entity", "from: cur, lkg or revfrom");
+    if (err == ESP_ERR_NOT_FOUND) return pl_web_send_error(req, "404 Not Found", "no such stored settings");
+    if (err != ESP_OK) return pl_web_send_error(req, "422 Unprocessable Entity", "those settings can't be used");
+    return pl_web_send_ok(req);
+}
+
+static esp_err_t h_rescue_ap(httpd_req_t *req) {
+    pl_web_req_t r;
+    if (pl_web_begin(req, PL_EP_AUTH, PL_BODY_JSON, &r) != ESP_OK) return ESP_OK;
+    cJSON *body = pl_web_read_json(req, 128);
+    if (!body) return ESP_OK;
+    cJSON *on = cJSON_GetObjectItemCaseSensitive(body, "on");
+    bool valid = cJSON_IsBool(on), want = cJSON_IsTrue(on);
+    cJSON_Delete(body);
+    if (!valid) return pl_web_send_error(req, "422 Unprocessable Entity", "send {\"on\": true or false}");
+    ESP_LOGI(TAG, "Rescue access point %s over the web", want ? "requested" : "turned off");
+    pl_recovery_rescue_ap(want);
+    return pl_web_send_ok(req);
+}
+
+/* ---- first setup (on the rescue AP; no session while unprovisioned) ---- */
+
+static esp_err_t h_setup(httpd_req_t *req) {
+    pl_web_req_t r;
+    if (pl_web_begin(req, PL_EP_AUTH | PL_EP_SETUP, PL_BODY_JSON, &r) != ESP_OK) return ESP_OK;
+    if (pl_settings_is_provisioned()) {
+        return pl_web_send_error(req, "409 Conflict", "already set up: change settings from the normal pages");
+    }
+    cJSON *body = pl_web_read_json(req, 1024);
+    if (!body) return ESP_OK;
+    const char *ssid = json_str(body, "ssid"), *wpw = json_str(body, "password");
+    const char *key = json_str(body, "auth_key"), *host = json_str(body, "hostname");
+    const char *admin = json_str(body, "admin_password");
+    esp_err_t ret;
+    if (!admin || strlen(admin) < 10) {
+        ret = pl_web_send_error(req, "422 Unprocessable Entity", "choose an admin password of at least 10 characters");
+    } else {
+        cJSON *patch = cJSON_CreateObject();
+        cJSON *wifi = cJSON_AddObjectToObject(patch, "wifi");
+        cJSON *nets = wifi ? cJSON_AddArrayToObject(wifi, "networks") : NULL;
+        cJSON *net = cJSON_CreateObject();
+        if (net) {
+            cJSON_AddStringToObject(net, "ssid", ssid ? ssid : "");
+            cJSON_AddStringToObject(net, "password", wpw ? wpw : "");
+            cJSON_AddItemToArray(nets, net);
+        }
+        if (key && *key) cJSON_AddStringToObject(cJSON_AddObjectToObject(patch, "tailscale"), "auth_key", key);
+        if (host && *host) cJSON_AddStringToObject(cJSON_AddObjectToObject(patch, "device"), "hostname", host);
+        pl_errors_t *e = calloc(1, sizeof(*e));
+        pl_apply_result_t res;
+        esp_err_t err = (patch && e) ? pl_recovery_apply(patch, false, PL_APPLY_LOCAL, e, &res) : ESP_ERR_NO_MEM;
+        wipe_strings(patch);
+        cJSON_Delete(patch);
+        if (err == ESP_OK) {
+            err = pl_web_password_set(admin, -1);
+            if (err != ESP_OK) ESP_LOGE(TAG, "Setup: admin password not set: %s", esp_err_to_name(err));
+            ESP_LOGI(TAG, "Set up over the rescue access point");
+            ret = err == ESP_OK ? pl_web_send_ok(req)
+                                : pl_web_send_error(req, "422 Unprocessable Entity",
+                                                    "WiFi saved, but the admin password needs 10 to 64 characters");
+        } else {
+            ret = send_apply_result(req, err, e, &res);
+        }
+        free(e);
+    }
+    wipe_strings(body);
+    cJSON_Delete(body);
     return ret;
 }
 
@@ -383,7 +540,7 @@ static esp_err_t h_password(httpd_req_t *req) {
 
 static esp_err_t h_wifi_scan(httpd_req_t *req) {
     pl_web_req_t r;
-    if (pl_web_begin(req, PL_EP_AUTH, PL_BODY_NONE, &r) != ESP_OK) return ESP_OK;
+    if (pl_web_begin(req, PL_EP_AUTH | PL_EP_SETUP, PL_BODY_NONE, &r) != ESP_OK) return ESP_OK;
     const int max = 32;
     pl_wifi_scan_entry_t *list = calloc(max, sizeof(*list));
     int n = list ? pl_uplink_wifi_scan(list, max) : -1;
@@ -629,9 +786,10 @@ static esp_err_t h_ota_post(httpd_req_t *req) {
         cJSON_AddStringToObject(doc, "version", version);
         cJSON_AddBoolToObject(doc, "restarting", true);
     }
-    ESP_LOGW(TAG, "Restarting into firmware %s", version);
     esp_err_t ret = pl_web_send_json(req, "200 OK", doc);
-    later(do_restart, 1000);
+    char why[64];
+    snprintf(why, sizeof(why), "into new firmware %s", version);
+    pl_recovery_restart(why, 1000);
     return ret;
 }
 
@@ -640,9 +798,8 @@ static esp_err_t h_ota_post(httpd_req_t *req) {
 static esp_err_t h_reboot(httpd_req_t *req) {
     pl_web_req_t r;
     if (pl_web_begin(req, PL_EP_AUTH, PL_BODY_JSON, &r) != ESP_OK) return ESP_OK;
-    ESP_LOGW(TAG, "Reboot requested over the web");
     esp_err_t err = pl_web_send_ok(req);
-    later(do_restart, 500);
+    pl_recovery_restart("requested over the web", 500);
     return err;
 }
 
@@ -655,11 +812,8 @@ static esp_err_t h_factory_reset(httpd_req_t *req) {
     bool confirmed = c && strcmp(c, "factory-reset") == 0;
     cJSON_Delete(body);
     if (!confirmed) return pl_web_send_error(req, "422 Unprocessable Entity", "send {\"confirm\":\"factory-reset\"}");
-    ESP_LOGW(TAG, "Factory reset requested over the web");
-    esp_err_t err = pl_settings_factory_reset();
-    if (err != ESP_OK) return pl_web_send_error(req, "500 Internal Server Error", "factory reset failed; see the log");
-    err = pl_web_send_ok(req);
-    later(do_restart, 500);
+    esp_err_t err = pl_web_send_ok(req);
+    pl_recovery_factory_reset("requested over the web");
     return err;
 }
 
@@ -685,6 +839,12 @@ esp_err_t pl_web_api_register(httpd_handle_t h) {
         { .uri = "/api/coredump", .method = HTTP_DELETE, .handler = h_coredump_delete },
         { .uri = "/api/ota", .method = HTTP_GET, .handler = h_ota_get },
         { .uri = "/api/ota", .method = HTTP_POST, .handler = h_ota_post },
+        { .uri = "/api/settings/confirm", .method = HTTP_POST, .handler = h_settings_confirm },
+        { .uri = "/api/settings/revert", .method = HTTP_POST, .handler = h_settings_revert },
+        { .uri = "/api/settings/restore-reverted", .method = HTTP_POST, .handler = h_settings_restore_reverted },
+        { .uri = "/api/recovery/restore", .method = HTTP_POST, .handler = h_recovery_restore },
+        { .uri = "/api/rescue-ap", .method = HTTP_POST, .handler = h_rescue_ap },
+        { .uri = "/api/setup", .method = HTTP_POST, .handler = h_setup },
         { .uri = "/api/reboot", .method = HTTP_POST, .handler = h_reboot },
         { .uri = "/api/factory-reset", .method = HTTP_POST, .handler = h_factory_reset },
     };

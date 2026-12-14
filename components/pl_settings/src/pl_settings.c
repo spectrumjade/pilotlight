@@ -16,6 +16,8 @@ ESP_EVENT_DEFINE_BASE(PL_SETTINGS_EVENT);
 #define NS        "pl_cfg"
 #define KEY_CUR   "cur"
 #define KEY_LKG   "lkg"
+
+static const char *const s_keys[] = { "cur", "lkg", "prev", "revfrom" };
 #define MAX_BLOB  (16 * 1024)
 
 static pl_settings_t s_cur;
@@ -171,6 +173,15 @@ void pl_settings_init(bool nvs_ok) {
     s_cur = s_defaults;
 }
 
+void pl_settings_init_safe(bool nvs_ok) {
+    s_mux = xSemaphoreCreateMutexStatic(&s_mux_buf);
+    s_nvs_ok = nvs_ok;
+    make_defaults();
+    s_cur = s_defaults;
+    s_source = PL_SETTINGS_SRC_SAFE;
+    ESP_LOGW(TAG, "Safe mode: running on defaults; stored settings left untouched");
+}
+
 pl_settings_source_t pl_settings_source(void) {
     return s_source;
 }
@@ -252,7 +263,40 @@ esp_err_t pl_settings_import_doc(const cJSON *doc, pl_errors_t *errs, unsigned *
     return err;
 }
 
+esp_err_t pl_settings_set_ex(const pl_settings_t *s, bool announce, unsigned *changes);
+
 esp_err_t pl_settings_set(const pl_settings_t *s) {
+    return pl_settings_set_ex(s, true, NULL);
+}
+
+cJSON *pl_settings_export(bool include_secrets) {
+    lock();
+    cJSON *doc = pl_settings_to_json(&s_cur, include_secrets);
+    unlock();
+    return doc;
+}
+
+esp_err_t pl_settings_lkg_get(pl_settings_t *out) {
+    return read_key(KEY_LKG, out, NULL);
+}
+
+esp_err_t pl_settings_lkg_save(const pl_settings_t *s) {
+    return write_key(KEY_LKG, s);
+}
+
+esp_err_t pl_settings_preview(const cJSON *doc, bool import, pl_errors_t *errs, pl_settings_t *next,
+                              unsigned *changes) {
+    *changes = 0;
+    lock();
+    bool ok = import ? pl_settings_import(&s_cur, &s_defaults, doc, next, errs)
+                     : pl_settings_apply_patch(&s_cur, &s_defaults, doc, next, errs);
+    if (ok) *changes = pl_settings_diff(&s_cur, next);
+    unlock();
+    return ok ? ESP_OK : ESP_ERR_INVALID_ARG;
+}
+
+esp_err_t pl_settings_set_ex(const pl_settings_t *s, bool announce, unsigned *changes) {
+    if (changes) *changes = 0;
     pl_errors_t *e = malloc(sizeof(*e));
     if (!e) return ESP_ERR_NO_MEM;
     pl_errors_clear(e);
@@ -269,23 +313,70 @@ esp_err_t pl_settings_set(const pl_settings_t *s) {
         s_source = PL_SETTINGS_SRC_STORED;
     }
     unlock();
-    post_changed(bits);
+    if (changes) *changes = bits;
+    if (announce) post_changed(bits);
     return err;
 }
 
-cJSON *pl_settings_export(bool include_secrets) {
+esp_err_t pl_settings_load(pl_settings_key_t key, pl_settings_t *out) {
+    return read_key(s_keys[key], out, NULL);
+}
+
+esp_err_t pl_settings_store(pl_settings_key_t key, const pl_settings_t *s) {
+    if (key == PL_SETTINGS_KEY_CUR) return pl_settings_set_ex(s, true, NULL);
+    return write_key(s_keys[key], s);
+}
+
+esp_err_t pl_settings_erase(pl_settings_key_t key) {
+    if (!s_nvs_ok) return ESP_ERR_INVALID_STATE;
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    err = nvs_erase_key(h, s_keys[key]);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    return err == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : err;
+}
+
+static size_t blob_len(nvs_handle_t h, const char *key) {
+    size_t n = 0;
+    return nvs_get_blob(h, key, NULL, &n) == ESP_OK ? n : 0;
+}
+
+bool pl_settings_exists(pl_settings_key_t key) {
+    if (!s_nvs_ok) return false;
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) return false;
+    bool ok = blob_len(h, s_keys[key]) > 0;
+    nvs_close(h);
+    return ok;
+}
+
+bool pl_settings_same(pl_settings_key_t a, pl_settings_key_t b) {
+    if (!s_nvs_ok) return false;
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) return false;
+    size_t la = blob_len(h, s_keys[a]), lb = blob_len(h, s_keys[b]);
+    bool same = false;
+    if (la && la == lb && la <= MAX_BLOB) {
+        char *x = malloc(la), *y = malloc(lb);
+        if (x && y && nvs_get_blob(h, s_keys[a], x, &la) == ESP_OK && nvs_get_blob(h, s_keys[b], y, &lb) == ESP_OK) {
+            same = la == lb && memcmp(x, y, la) == 0;
+        }
+        if (x) memset(x, 0, la);
+        if (y) memset(y, 0, lb);
+        free(x);
+        free(y);
+    }
+    nvs_close(h);
+    return same;
+}
+
+void pl_settings_use_defaults(void) {
     lock();
-    cJSON *doc = pl_settings_to_json(&s_cur, include_secrets);
+    s_cur = s_defaults;
+    s_source = PL_SETTINGS_SRC_SAFE;
     unlock();
-    return doc;
-}
-
-esp_err_t pl_settings_lkg_get(pl_settings_t *out) {
-    return read_key(KEY_LKG, out, NULL);
-}
-
-esp_err_t pl_settings_lkg_save(const pl_settings_t *s) {
-    return write_key(KEY_LKG, s);
 }
 
 esp_err_t pl_settings_factory_reset(void) {

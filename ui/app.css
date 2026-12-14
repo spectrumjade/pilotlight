@@ -132,3 +132,8 @@ pre.log { background: var(--panel); border: 1px solid var(--line); border-radius
 /* login */
 .login { max-width: 22rem; margin: 12vh auto; padding: 0 1rem; }
 .login .flame { width: 34px; height: 46px; margin-bottom: .75rem; }
+
+.trial { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; justify-content: space-between; }
+.trial .actions { margin: 0; }
+.setup { max-width: 34rem; margin: 2.5rem auto; padding: 0 1.2rem; }
+.setup .brand { margin-bottom: 1.5rem; }

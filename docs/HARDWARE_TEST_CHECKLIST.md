@@ -140,3 +140,29 @@ Round trips
 - [ ] Power cut during probation → previous firmware on the next boot (bootloader behaviour, not yet exercised).
 - [ ] LED double-blinks during an upload.
 - [ ] A 2-device fleet push with `--parallel 2`.
+
+## Phase 7: recovery ladder, auto-revert, rescue AP, Improv, LED and button
+
+Host tests: boot decision (every K/R/prev/LKG case), ladder with simulated time (rung timings,
+backoff, pauses, deferral, healthy, LKG promotion), auto-revert (connect, uplink-reconnect rule,
+confirm, timeout), LED patterns and button holds, Improv framing (frames inside console noise,
+bad checksum/version, RPC validation, result building).
+
+On the board (revert window and ladder timings set to their minimums for the test, then back):
+- [x] `/api/status` has the `recovery` block; the AP password is in it (authenticated only).
+- [x] Web-access change: `revert_in_s` + `needs_confirm` in the PATCH response; a second risky change gets 409; a live change is still allowed; confirm keeps it; confirming again gets 404.
+- [x] Unconfirmed web-access change: undone after 60 s with a restart, not counted as a failed start; `last_event` says why; *restore the undone settings* puts it back on trial; confirmed.
+- [x] Tailscale change that can't connect (control server `ctrl.invalid`): undone after 60 s, Tailscale reconnects on the old settings.
+- [x] Tailscale change that works (`max_peers`): kept 6 s after saving; 60 s later the settings became last-known-good.
+- [x] Ladder (control server broken from the console, i.e. no auto-revert): Tailscale restarted at 60 s, device restarted at 120 s, twice; on the 2nd failed start the device went back to last-known-good, connected, and cleared the count. The broken settings are offered as "undone settings".
+- [x] Boot counting: resets from the USB port, API/console restarts, OTA installs and reverts are not counted.
+- [x] Rescue AP on via the API: reported on (manual, off in 30 min); the WiFi station and Tailscale stay up; stack headroom fine (pl_recovery raised to 5 KB after 1.7 KB was left; pl_dns 1.5 KB of 3 KB); internal heap minimum 56 KB with the AP running.
+- [x] OTA install with phase 7 code: confirmed; the restart into it not counted.
+- [ ] Join the rescue WiFi from a phone: captive-portal sheet opens the device page; login works there; nothing but the device is reachable (e.g. the LAN router's page doesn't load).
+- [ ] First setup on the AP (needs a factory reset): scan list, save, progress page, the AP goes off a minute after Tailscale connects, admin password works.
+- [ ] Improv Serial from ESP Web Tools / improv-wifi.com: device info, network list, set WiFi, URL reported.
+- [ ] BOOT held 5 s → rescue AP (LED fast blink at 5 s); 15 s → factory reset (LED flicker at 15 s); a short press does nothing.
+- [ ] LED patterns by eye: heartbeat when connected, double blink unprovisioned, triple blink needs login.
+- [ ] Rescue AP comes on by itself after R failed starts; safe mode after R+2 (needs a crash loop: e.g. a debug build that panics after loading settings).
+- [ ] Power cut while a change is on trial: the window resumes on the next start.
+- [ ] Note: once, right after a flash and a quick USB reset, the board's USB serial stopped answering entirely (even esptool couldn't reset it) while the firmware kept running; unplugging fixed it and it didn't recur. Watch for it.

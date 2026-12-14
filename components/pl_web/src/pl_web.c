@@ -85,6 +85,11 @@ static pl_web_class_t classify(const pl_ipaddr_t *local) {
         }
         free(ts);
     }
+    uint32_t ap = pl_uplink_wifi_ap_ip();
+    if (cls == PL_WEB_NONE && ap) {
+        pl_ipaddr_t a = pl_ipaddr_v4(ap);
+        if (pl_ipaddr_equal(&a, local)) return PL_WEB_RESCUE;     /* always allowed while the AP is on */
+    }
     if (cls == PL_WEB_NONE) {
         pl_uplink_info_t info;
         if (pl_uplink_get_info(&info) && info.up) {
@@ -247,14 +252,23 @@ esp_err_t pl_web_begin(httpd_req_t *req, unsigned flags, pl_body_kind_t body, pl
     }
     /* 1. interface, again: addresses and settings change during keep-alive */
     r->cls = classify(&r->local);
-    if (r->cls == PL_WEB_NONE || r->cls == PL_WEB_RESCUE ||
-        (r->cls == PL_WEB_LOOPBACK && !(flags & PL_EP_LOOPBACK))) {
+    if (r->cls == PL_WEB_NONE || (r->cls == PL_WEB_LOOPBACK && !(flags & PL_EP_LOOPBACK))) {
         httpd_resp_set_hdr(req, "Connection", "close");
         pl_web_send_error(req, "403 Forbidden", "not available on this interface");
         return ESP_FAIL;
     }
     /* 2. Host header (DNS rebinding) */
     if (!host_ok(req, &r->local)) {
+        if (r->cls == PL_WEB_RESCUE && req->method == HTTP_GET && strncmp(req->uri, "/api/", 5) != 0) {
+            /* captive portal: a phone checking for internet access lands on the setup page */
+            char loc[40];
+            snprintf(loc, sizeof(loc), "http://%u.%u.%u.%u/", r->local.a[0], r->local.a[1], r->local.a[2], r->local.a[3]);
+            httpd_resp_set_status(req, "302 Found");
+            httpd_resp_set_hdr(req, "Location", loc);
+            httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+            httpd_resp_send(req, NULL, 0);
+            return ESP_FAIL;
+        }
         pl_web_send_error(req, "421 Misdirected Request",
                           "unknown Host: use the device's address or hostname (or add the name under Web access)");
         return ESP_FAIL;
@@ -270,7 +284,8 @@ esp_err_t pl_web_begin(httpd_req_t *req, unsigned flags, pl_body_kind_t body, pl
         pl_web_send_error(req, "403 Forbidden", why);
         return ESP_FAIL;
     }
-    if (flags & PL_EP_AUTH) {
+    bool setup_open = (flags & PL_EP_SETUP) && r->cls == PL_WEB_RESCUE && !pl_settings_is_provisioned();
+    if ((flags & PL_EP_AUTH) && !setup_open) {
         char *auth = get_hdr(req, "Authorization", 64);
         bool ok = auth && pl_session_bearer(auth, r->token) && pl_web_session_check(r->token, &r->session);
         free(auth);

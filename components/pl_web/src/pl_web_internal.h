@@ -15,12 +15,13 @@ typedef enum {
     PL_WEB_LOOPBACK,
     PL_WEB_LAN,
     PL_WEB_TAILNET,
-    PL_WEB_RESCUE,       /* phase 7 */
+    PL_WEB_RESCUE,       /* the rescue / setup access point */
 } pl_web_class_t;
 
 /* Endpoint flags for pl_web_begin */
 #define PL_EP_AUTH       (1u << 0)   /* needs a session */
 #define PL_EP_LOOPBACK   (1u << 1)   /* also served on 127.0.0.1 */
+#define PL_EP_SETUP      (1u << 2)   /* no session needed on the rescue AP while unprovisioned */
 
 typedef struct {
     pl_web_class_t cls;

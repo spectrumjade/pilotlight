@@ -21,8 +21,15 @@ void pl_ota_init(void);
  * Call once the web server is up. */
 esp_err_t pl_ota_confirm_start(void);
 
-/* An upload is in progress (LED pattern; phase 7 defers ladder reboots). */
+/* An upload is in progress (LED pattern; the recovery ladder defers reboots). */
 bool pl_ota_busy(void);
+
+/* The running firmware is new and still on probation (PENDING_VERIFY). */
+bool pl_ota_pending(void);
+
+/* This boot is the one right after a rollback (it doesn't count as a
+ * failed boot). Valid after pl_ota_init(). */
+bool pl_ota_rolled_back_this_boot(void);
 
 typedef struct {
     char running_slot[17];

@@ -72,6 +72,7 @@ static size_t s_done, s_total;
 static volatile int s_confirm_left = -1;
 static char s_waiting[64];
 static last_rec_t s_last;
+static bool s_rolled_back;
 
 /* ---- NVS records ---- */
 
@@ -130,6 +131,7 @@ void pl_ota_init(void) {
         ESP_LOGE(TAG, "Firmware %s didn't pass its checks and was rolled back; running %s again", pend.version,
                  me->version);
         record_last(2, pend.version);
+        s_rolled_back = true;
     } else {
         nvs_put(KEY_PEND, NULL, 0);     /* superseded (e.g. flashed over USB) */
     }
@@ -246,6 +248,10 @@ esp_err_t pl_ota_confirm_start(void) {
 /* ---- info ---- */
 
 bool pl_ota_busy(void) { return s_busy; }
+
+bool pl_ota_pending(void) { return running_pending(); }
+
+bool pl_ota_rolled_back_this_boot(void) { return s_rolled_back; }
 
 void pl_ota_get_info(pl_ota_info_t *out) {
     memset(out, 0, sizeof(*out));

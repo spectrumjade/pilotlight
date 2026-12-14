@@ -627,6 +627,39 @@ long-lived tasks. Interrupt WDT on. Brownout detector on at the default level. P
 Coredumps go to flash as ELF (`ESP_COREDUMP_ENABLE_TO_FLASH`, `ESP_COREDUMP_DATA_FORMAT_ELF`,
 checksum CRC32). The reset reason and "coredump present" appear on the status page.
 
+### 7.4 As built (phase 7)
+
+Code: `pl_core/pl_ladder.c` (boot decision, ladder, auto-revert; host-tested with simulated
+time), `pl_core/pl_led.c` (patterns, button holds), `pl_core/pl_improv.c`, and the
+`pl_recovery` component (NVS state, the 1 Hz task, rescue AP, captive DNS). Every settings write
+goes through `pl_recovery_apply()`. Refinements to the plan above, found while building it:
+- **Boot counting.** Not counted: a boot after a deliberate restart (API, console, revert, OTA
+  install, safe-mode restore), after an OTA rollback, and **after a reset from the USB port**
+  (flashing, a serial monitor: someone is at the bench; otherwise three quick reflashes swap in
+  LKG). A boot that already reached Healthy ends as a good boot whatever follows.
+- **K and R** are cached in `pl_sys/kr`, so safe mode (≥ R+2) is decided without parsing the
+  stored settings, which may be what crashes.
+- **At K, a pending change wins over LKG:** if a risky change was on trial (`prev` + `pend`
+  exist), the boot goes back to `prev` (the settings just before it), else to `lkg`. Either way
+  the old `cur` goes to `revfrom`. With nothing (left) to fall back to, the rescue AP comes on
+  from K rather than R.
+- **Ladder pauses** while unprovisioned, while Tailscale waits for the user (NEEDS_LOGIN,
+  AUTH_FAILED: restarting would only lose the login link), while a change is on trial, and while
+  new firmware is on probation. Reboots are **deferred** during a firmware upload or while anyone
+  is joined to the rescue AP.
+- **"Reconnected after the change"** is CONNECTED with a connection that started after the
+  change, *or* the uplink came back up after the change and Tailscale has been CONNECTED for
+  15 s since: MicroLink can stay CONNECTED through a WiFi reconnect.
+- **Auto-revert applies to web API changes only** (`PL_APPLY_REMOTE`) and not when the device
+  was unprovisioned before. Console, Improv and the setup page are local (someone is there); a
+  local change also ends a pending trial, so a fix made at the console isn't undone later.
+  Web-access changes are confirmed by the UI itself 1.5 s after saving: if that request can't get
+  through any more, the change is undone.
+- **Safe mode** runs on defaults in RAM (no WiFi), rescue AP on. The first settings write makes
+  them real settings again; `POST /api/recovery/restore {"from":"cur"|"lkg"|"revfrom"}` restarts
+  with a stored copy and clears the count.
+- `pl_sys/last_ev` keeps a one-line account of the last revert / LKG / safe-mode event for the UI.
+
 ---
 
 ## 8. Provisioning, rescue and local controls
@@ -648,6 +681,20 @@ checksum CRC32). The reset reason and "coredump present" appear on the status pa
   session login.
 - **Shutdown:** automatic 60 s after the ts state reaches CONNECTED (time to read the success
   page), or 30 min after a manual or button activation if nobody is connected.
+
+As built (phase 7):
+- **DHCP on the AP offers the device as router and DNS** (the plan said no default route):
+  phones only show their captive-portal sheet when they have a gateway. That's safe because the
+  AP interface is registered with the forwarding guard: AP clients reach the device and nothing
+  else. Any GET for a foreign Host on the AP interface gets a 302 to `http://192.168.4.1/`.
+- **The setup page is part of the main UI**, not a separate `setup.html`: on the AP of an
+  unprovisioned device, `/api/health` says `setup: true` and the UI shows *Set up this device*
+  (WiFi with a scan, optional auth key and hostname, and the **admin password**, which the user
+  could otherwise only learn from the serial console). `/api/setup` and `/api/wifi/scan` need no
+  session there; everything else does. Once provisioned, the AP serves the normal UI with login.
+  `/api/health` on the AP also reports the LAN address, SSID and Tailscale login URL, so the
+  setup page can follow progress without a session.
+- Manual activation (button, API, console `rescue-ap on`) is not kept across a restart.
 
 ### 8.2 Improv-serial
 Implements the Improv Serial protocol (v1: identify, get-current-state, get-device-info,
@@ -682,7 +729,7 @@ LED (GPIO21, active-low), one pattern table in `pl_core/led.c`:
 | no settings (provisioning) | double blink every 2 s |
 | connecting / uplink down | 1 Hz blink |
 | needs login / auth failed | triple blink every 2 s |
-| connected | short 50 ms heartbeat every 5 s (`device.led=false` turns it fully off) |
+| connected | short 50 ms heartbeat every 5 s (`device.led=false` turns it, and the connecting blink, off) |
 | rescue AP on | 4 Hz blink |
 | updating (OTA upload or pending verify) | 10 Hz flicker |
 | button-hold feedback | overrides everything |

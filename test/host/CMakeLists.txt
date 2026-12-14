@@ -53,7 +53,10 @@ set(PL_CORE_SRCS
   ${PL_CORE}/src/pl_session.c
   ${PL_CORE}/src/pl_logring.c
   ${PL_CORE}/src/pl_password.c
-  ${PL_CORE}/src/pl_appimg.c)
+  ${PL_CORE}/src/pl_appimg.c
+  ${PL_CORE}/src/pl_ladder.c
+  ${PL_CORE}/src/pl_led.c
+  ${PL_CORE}/src/pl_improv.c)
 add_library(pl_core STATIC ${PL_CORE_SRCS})
 target_link_libraries(pl_core PUBLIC ml_routes cjson m)
 
@@ -72,3 +75,4 @@ pl_add_test(routes test_routes.c)
 pl_add_test(settings test_settings.c)
 pl_add_test(web test_web.c)
 pl_add_test(appimg test_appimg.c)
+pl_add_test(recovery test_recovery.c)

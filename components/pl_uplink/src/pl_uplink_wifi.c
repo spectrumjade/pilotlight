@@ -22,6 +22,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lwip/inet.h"
+#include "dhcpserver/dhcpserver.h"
 #include "pl_backoff.h"
 #include "pl_fwd_guard.h"
 #include "pl_uplink.h"
@@ -56,6 +57,8 @@ typedef struct {
 } wifi_t;
 
 static wifi_t s_wifi;
+static esp_netif_t *s_ap;
+static volatile bool s_ap_on;
 
 static void notify(pl_uplink_cb_evt_t evt) {
     if (s_wifi.cb) s_wifi.cb(&s_wifi.base, evt, s_wifi.cb_arg);
@@ -434,6 +437,77 @@ void pl_uplink_wifi_reconfigure(const pl_settings_t *s) {
 /* Hostname change: used from the next DHCP exchange on; no reconnect. */
 void pl_uplink_wifi_set_hostname(const char *hostname) {
     if (s_wifi.netif) esp_netif_set_hostname(s_wifi.netif, hostname);
+}
+
+/* ============================================================================
+ * Rescue access point
+ * ========================================================================== */
+
+static esp_err_t ap_netif_once(void) {
+    if (s_ap) return ESP_OK;
+    s_ap = esp_netif_create_default_wifi_ap();      /* 192.168.4.1/24, DHCP server */
+    if (!s_ap) return ESP_FAIL;
+    esp_err_t err = pl_fwd_guard_watch(s_ap);
+    if (err != ESP_OK) ESP_LOGE(TAG, "Forwarding guard on the AP: %s", esp_err_to_name(err));
+    /* offer ourselves as DNS server (the captive DNS answers everything) */
+    esp_netif_dhcps_stop(s_ap);
+    esp_netif_ip_info_t ip;
+    esp_netif_get_ip_info(s_ap, &ip);
+    esp_netif_dns_info_t dns = { .ip.type = ESP_IPADDR_TYPE_V4 };
+    dns.ip.u_addr.ip4 = ip.ip;
+    esp_netif_set_dns_info(s_ap, ESP_NETIF_DNS_MAIN, &dns);
+    dhcps_offer_t offer = OFFER_DNS;
+    esp_netif_dhcps_option(s_ap, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER, &offer, sizeof(offer));
+    return esp_netif_dhcps_start(s_ap);
+}
+
+esp_err_t pl_uplink_wifi_ap_start(const char *ssid, const char *psk) {
+    if (!s_wifi.started) return ESP_ERR_INVALID_STATE;
+    size_t sl = strlen(ssid), pl = strlen(psk);
+    if (sl < 1 || sl > 32 || pl < 8 || pl > 63) return ESP_ERR_INVALID_ARG;
+    esp_err_t err = ap_netif_once();
+    if (err != ESP_OK) return err;
+    wifi_config_t wc = { 0 };
+    memcpy(wc.ap.ssid, ssid, sl);
+    wc.ap.ssid_len = (uint8_t)sl;
+    memcpy(wc.ap.password, psk, pl);
+    wc.ap.authmode = WIFI_AUTH_WPA2_PSK;
+    wc.ap.max_connection = 4;
+    wc.ap.pmf_cfg.capable = true;
+    err = esp_wifi_set_mode(WIFI_MODE_APSTA);
+    if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_AP, &wc);
+    memset(&wc, 0, sizeof(wc));
+    if (err != ESP_OK) {
+        esp_wifi_set_mode(WIFI_MODE_STA);
+        return err;
+    }
+    s_ap_on = true;
+    ESP_LOGI(TAG, "Access point \"%s\" on (http://192.168.4.1/)", ssid);
+    return ESP_OK;
+}
+
+esp_err_t pl_uplink_wifi_ap_stop(void) {
+    if (!s_ap_on) return ESP_OK;
+    s_ap_on = false;
+    esp_err_t err = esp_wifi_set_mode(WIFI_MODE_STA);
+    ESP_LOGI(TAG, "Access point off");
+    return err;
+}
+
+bool pl_uplink_wifi_ap_on(void) {
+    return s_ap_on;
+}
+
+int pl_uplink_wifi_ap_clients(void) {
+    if (!s_ap_on) return 0;
+    wifi_sta_list_t list;
+    return esp_wifi_ap_get_sta_list(&list) == ESP_OK ? list.num : 0;
+}
+
+uint32_t pl_uplink_wifi_ap_ip(void) {
+    if (!s_ap_on || !s_ap) return 0;
+    esp_netif_ip_info_t ip;
+    return esp_netif_get_ip_info(s_ap, &ip) == ESP_OK ? ntohl(ip.ip.addr) : 0;
 }
 
 pl_uplink_t *pl_uplink_wifi_get(void) {

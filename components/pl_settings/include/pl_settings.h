@@ -5,8 +5,9 @@
  * validated (pl_settings_schema) and committed to NVS before it becomes
  * current. Secrets are stored, and handed out only by pl_settings_get().
  *
- * Keys: "cur" (current, JSON) and "lkg" (last-known-good, JSON). The
- * pending-apply keys of docs/DESIGN.md 4.1 arrive with the recovery code.
+ * Keys (docs/DESIGN.md 4.1): "cur" (current), "lkg" (last-known-good),
+ * "prev" (before a pending risky change), "revfrom" (what was last
+ * reverted away from), all JSON. pl_recovery decides when to use which.
  */
 #pragma once
 
@@ -33,12 +34,24 @@ typedef enum {
     PL_SETTINGS_SRC_DEFAULTS = 0,   /* nothing stored (or storage unusable) */
     PL_SETTINGS_SRC_STORED,         /* "cur" loaded */
     PL_SETTINGS_SRC_LKG,            /* "cur" unreadable; "lkg" loaded */
+    PL_SETTINGS_SRC_SAFE,           /* safe mode: defaults in RAM, NVS untouched */
 } pl_settings_source_t;
+
+typedef enum {
+    PL_SETTINGS_KEY_CUR = 0,
+    PL_SETTINGS_KEY_LKG,
+    PL_SETTINGS_KEY_PREV,
+    PL_SETTINGS_KEY_REVFROM,
+} pl_settings_key_t;
 
 /* Load settings. NVS must be initialised (nvs_flash_init) first; if it is
  * not usable the device runs on defaults and writes fail. Never fails:
  * whatever happens, some valid settings are current afterwards. */
 void pl_settings_init(bool nvs_ok);
+
+/* Safe mode boot: set up, but don't read the stored settings at all
+ * (parsing them may be what crashes); run on defaults in RAM. */
+void pl_settings_init_safe(bool nvs_ok);
 
 /* Where the current settings came from at boot. */
 pl_settings_source_t pl_settings_source(void);
@@ -73,6 +86,27 @@ cJSON *pl_settings_export(bool include_secrets);
 /* Last-known-good copy: read (ESP_ERR_NOT_FOUND if none) / write. */
 esp_err_t pl_settings_lkg_get(pl_settings_t *out);
 esp_err_t pl_settings_lkg_save(const pl_settings_t *s);
+
+/* What a patch (or, with import, a whole document) would make of the
+ * current settings, without storing anything: *next and its PL_CHANGE_*
+ * bits. ESP_ERR_INVALID_ARG with errs filled when it doesn't validate. */
+esp_err_t pl_settings_preview(const cJSON *doc, bool import, pl_errors_t *errs, pl_settings_t *next,
+                              unsigned *changes);
+
+/* Store validated settings as current; announce the change unless quiet
+ * (at boot the event loop doesn't exist yet). *changes may be NULL. */
+esp_err_t pl_settings_set_ex(const pl_settings_t *s, bool announce, unsigned *changes);
+
+/* The stored copies. load: ESP_ERR_NOT_FOUND if absent, ESP_ERR_INVALID_STATE
+ * if unusable. same: both keys exist with identical contents. */
+esp_err_t pl_settings_load(pl_settings_key_t key, pl_settings_t *out);
+esp_err_t pl_settings_store(pl_settings_key_t key, const pl_settings_t *s);
+esp_err_t pl_settings_erase(pl_settings_key_t key);
+bool pl_settings_exists(pl_settings_key_t key);
+bool pl_settings_same(pl_settings_key_t a, pl_settings_key_t b);
+
+/* Safe mode: run on the defaults (in RAM only) until the next write. */
+void pl_settings_use_defaults(void);
 
 /* Factory reset: erase the settings, Pilot Light's system namespace
  * (admin password, rescue AP key) and MicroLink's NVS (node key, peer

@@ -35,23 +35,18 @@ tools/ci_build.sh
 
 ## First setup
 
-Connect the board over USB and open the console (`idf.py -p <port> monitor`, or any serial
-terminal). On its first start the device prints a **web admin password** once, in a banner; note
-it. (Missed it? `password reset` on the console prints a new one.) Then give it a WiFi network;
-settings are JSON, changed with merge-patches (`help` lists the commands):
+A freshly flashed device has no settings, so it opens the setup WiFi `PilotLight-XXXX`. Its
+password is printed on the serial console (`idf.py monitor`, or any serial terminal) along with
+the web admin password. Then either:
+- join that WiFi and open `http://192.168.4.1/`: choose the WiFi network, optionally paste a
+  Tailscale auth key, and choose an admin password; or
+- use [Improv Serial](https://www.improv-wifi.com/) over USB (e.g. ESP Web Tools) to set the
+  WiFi network, then open the address it reports; or
+- type into the serial console:
+  `set {"wifi":{"networks":[{"ssid":"Home","password":"..."}]},"tailscale":{"auth_key":"tskey-auth-..."}}`
 
-```text
-> set {"wifi":{"networks":[{"ssid":"HomeWiFi","password":"..."}]}}
-Saved and applied: WiFi (reconnecting)
-> set {"tailscale":{"auth_key":"tskey-auth-..."}}
-> set {"routing":{"subnet_routes":["192.168.1.0/24"],"exit_node":true}}
-> status
-```
-
-Without an auth key the device prints a login URL on the console instead; open it to add the
-device to your tailnet. Advertised routes and the exit node still need approving in the
-Tailscale admin console (or an `autoApprovers` policy). `settings` shows the current settings with
-secrets hidden. Up to 8 WiFi networks can be listed; they are tried in order.
+Without an auth key, a Tailscale login link appears on the Status page (and the serial console)
+once WiFi is connected. `password reset` on the console prints a new admin password at any time.
 
 ## Web UI
 
@@ -68,6 +63,29 @@ against DNS rebinding). The short MagicDNS name is the hostname and works as is;
 
 The console stays useful: `password reset` for a lost password, `factory-reset yes` to start
 over.
+
+## Recovery
+
+The device looks after itself when left alone:
+- If Tailscale stays disconnected it restarts Tailscale (after 5 min), then itself (after 15 min,
+  waiting longer after each failed start, up to an hour).
+- After 3 failed starts in a row it goes back to the last settings that worked (*last-known-good*:
+  settings become that after 10 min connected), and after 4 it also opens the rescue WiFi.
+- A change to WiFi, Tailscale or web access made over the web is **on trial** for 3 minutes: if
+  Tailscale doesn't reconnect (or, for web access, the page can't reach the device any more), it
+  is undone and the device restarts. The undone settings can be restored from *Recovery*.
+
+All the timings are under *Settings › Recovery*. Restarts you ask for, firmware rollbacks and
+resets from the USB port don't count as failed starts.
+
+**Rescue WiFi.** `PilotLight-XXXX`, with a password shown on the *Recovery* page and printed on
+the serial console at every start. It comes on when the device has no WiFi settings, after
+repeated failed starts, or when you hold **BOOT for 5 seconds** (the LED switches to a fast blink:
+let go). Join it and open `http://192.168.4.1/` (phones usually open it by themselves). Holding
+BOOT for **15 seconds** (the LED flickers) is a factory reset.
+
+**LED:** heartbeat = connected; 1 Hz blink = connecting; double blink = no WiFi settings; triple
+blink = Tailscale needs a login; fast blink = rescue WiFi on; flicker = firmware update.
 
 ## Firmware updates
 

@@ -139,6 +139,9 @@ function useSettings() {
       const r = await api('PATCH', '/api/settings', patch);
       setResult(r);
       reload();
+      // A web-access change is kept only if a request still gets through
+      // afterwards: send it from here (if this page can't, it's undone).
+      if (r.needs_confirm) setTimeout(() => api('POST', '/api/settings/confirm', {}).catch(() => {}), 1500);
       return r;
     } catch (e) {
       const m = errorMap(e);
@@ -160,6 +163,11 @@ function SaveBar({ busy, result, errors, extra }) {
       : c.includes('wifi') ? 'Saved. WiFi is reconnecting; this page may lose contact for a few seconds.'
       : c.includes('tailscale') ? 'Saved. Tailscale is restarting with the new settings.'
       : 'Saved and applied.';
+    if (result.revert_in_s) {
+      done += result.needs_confirm && !c.includes('wifi') && !c.includes('tailscale')
+        ? ` It's undone in ${result.revert_in_s} s if this page can't reach the device any more.`
+        : ` It's undone in ${result.revert_in_s} s unless Tailscale reconnects.`;
+    }
   }
   return html`<div class="actions">
     <button class="primary" type="submit" disabled=${busy}>${busy ? 'Saving…' : 'Save'}</button>
@@ -257,6 +265,7 @@ function Status({ status, error }) {
       ${fw.confirm_left_s} s (waiting for: ${fw.confirm_waiting_for || '…'}). See <a href="#/firmware">Firmware</a>.</p>`}
     ${fw.last_update && fw.last_update.result === 'rolled_back' && html`<p class="note bad">Firmware
       ${fw.last_update.version} was rolled back. See <a href="#/firmware">Firmware</a>.</p>`}
+    <${RecoveryNotes} rc=${status.recovery}/>
     ${error && html`<p class="note warn">${error}</p>`}
 
     <h2>Tailscale</h2>
@@ -296,6 +305,41 @@ function Status({ status, error }) {
         <span class="muted">(LAN hosts trying to route through the device)</span></dd>
       <dt>You're connected via</dt><dd>${dev.connection === 'tailnet' ? 'the tailnet' : 'the local network'}</dd>
     </dl></div>`;
+}
+
+// What recovery has done or is about to do, for the Status page.
+function RecoveryNotes({ rc }) {
+  if (!rc) return null;
+  const ap = rc.rescue_ap || {};
+  return html`
+    ${rc.safe_mode && html`<p class="note bad"><strong>Safe mode.</strong> The device kept failing to start, even
+      with older settings, so it is running on defaults (your stored settings are untouched).
+      Choose what to start with on the <a href="#/settings/recovery">Recovery</a> page.</p>`}
+    ${rc.last_event && html`<p class="note warn">${rc.last_event}
+      ${rc.have_reverted && html` <a href="#/settings/recovery">Review or restore</a>.`}</p>`}
+    ${rc.reboot_in_s > 0 && html`<p class="note warn">Tailscale isn't connected. If that lasts, the device restarts
+      in ${duration(rc.reboot_in_s)}.</p>`}
+    ${ap.on && html`<p class="note info">The rescue WiFi <strong>${ap.ssid}</strong> is on (${ap.reason}).
+      ${ap.off_in_s > 0 && ` It turns off in ${duration(ap.off_in_s)}.`} See <a href="#/settings/recovery">Recovery</a>.</p>`}`;
+}
+
+// A change on trial, shown on every page.
+function TrialBanner({ rc }) {
+  const p = rc && rc.pending;
+  const [busy, setBusy] = useState(false);
+  if (!p) return null;
+  const act = async (path) => {
+    setBusy(true);
+    try { await api('POST', path, {}); } catch (e) { /* the status poll shows the outcome */ }
+    setBusy(false);
+  };
+  const waits = [p.needs_connect && 'Tailscale to reconnect', p.needs_confirm && 'you to keep it'].filter(Boolean).join(' and ');
+  return html`<div class="note warn trial">
+    <span>Settings change on trial: undone in <strong>${p.revert_in_s} s</strong> unless it works (waiting for ${waits}).</span>
+    <span class="actions">
+      ${p.needs_confirm && html`<button class="primary" disabled=${busy} onClick=${() => act('/api/settings/confirm')}>Keep it</button>`}
+      <button disabled=${busy} onClick=${() => act('/api/settings/revert')}>Undo now</button>
+    </span></div>`;
 }
 
 // ---------------------------------------------------------------- settings pages
@@ -549,21 +593,76 @@ const RECOVERY_FIELDS = [
   ['ota', 'confirm_timeout_s', 'A firmware update must connect within (s)'],
 ];
 
-function RecoveryPage() {
+function RescueApPanel({ rc }) {
+  const ap = (rc && rc.rescue_ap) || {};
+  const [busy, setBusy] = useState(false);
+  const toggle = async () => {
+    setBusy(true);
+    try { await api('POST', '/api/rescue-ap', { on: !ap.on }); } catch (e) { /* shown by the next poll */ }
+    setBusy(false);
+  };
+  return html`<h2>Rescue WiFi</h2>
+    <div class="panel"><dl class="facts">
+      <dt>Network</dt><dd>${ap.ssid}</dd>
+      <dt>Password</dt><dd class="mono">${ap.password}</dd>
+      <dt>State</dt><dd>${ap.on ? html`on (${ap.reason}), ${ap.clients} connected${ap.off_in_s > 0 ? `, off in ${duration(ap.off_in_s)}` : ''}` : 'off'}</dd>
+    </dl></div>
+    <p class="muted">It comes on by itself when the device has no WiFi settings or keeps failing to start, and when
+      BOOT is held for 5 seconds. Join it and open <code>http://192.168.4.1/</code>. Turned on here, it goes off after
+      30 minutes if nobody joins.</p>
+    <div class="actions"><button disabled=${busy || !rc} onClick=${toggle}>${ap.on ? 'Turn off' : 'Turn on'}</button></div>`;
+}
+
+function RecoveryState({ rc }) {
+  const [msg, setMsg] = useState(null);
+  if (!rc) return null;
+  const post = async (path, body, ok) => {
+    setMsg(null);
+    try {
+      const r = await api('POST', path, body);
+      setMsg({ ok: r.revert_in_s ? `${ok} It's on trial for ${r.revert_in_s} s.` : ok });
+    } catch (e) { setMsg({ err: e.message }); }
+  };
+  return html`<h2>State</h2>
+    <div class="panel"><dl class="facts">
+      <dt>Failed starts</dt><dd>${rc.failed_boots} <span class="muted">before this one</span></dd>
+      <dt>Started with</dt><dd>${{ normal: 'the current settings', reverted: 'the settings from before the last change',
+        'last-known-good': 'the last-known-good settings', safe: 'defaults (safe mode)' }[rc.boot_settings]}</dd>
+      <dt>Last-known-good</dt><dd>${!rc.have_lkg ? 'none yet' : rc.lkg_is_current ? 'same as the current settings' : 'older than the current settings'}</dd>
+      <dt>Tailscale restarts</dt><dd>${rc.tailscale_restarts} <span class="muted">since this start</span></dd>
+      ${rc.last_event && html`<dt>Last event</dt><dd>${rc.last_event}</dd>`}
+    </dl></div>
+    <div class="actions">
+      ${rc.have_reverted && !rc.safe_mode && html`<button onClick=${() => post('/api/settings/restore-reverted', {}, 'The undone settings are back.')}>
+        Restore the undone settings</button>`}
+      ${rc.safe_mode && html`
+        <button class="primary" onClick=${() => post('/api/recovery/restore', { from: 'cur' }, 'Restarting with the stored settings.')}>Restart with the stored settings</button>
+        ${rc.have_lkg && html`<button onClick=${() => post('/api/recovery/restore', { from: 'lkg' }, 'Restarting with the last-known-good settings.')}>Use last-known-good</button>`}
+        ${rc.have_reverted && html`<button onClick=${() => post('/api/recovery/restore', { from: 'revfrom' }, 'Restarting with the undone settings.')}>Use the undone settings</button>`}`}
+    </div>
+    ${msg && html`<p class=${msg.err ? 'err' : 'saved'}>${msg.err || msg.ok}</p>`}`;
+}
+
+function RecoveryPage({ status }) {
   const s = useSettings();
   const [v, setV] = useState(null);
   useEffect(() => {
     if (s.settings) setV({ recovery: { ...s.settings.recovery }, ota: { ...s.settings.ota } });
   }, [s.settings]);
-  if (!v) return html`<h1>Recovery</h1><${Loading} error=${s.loadError}/>`;
+  const rc = status && status.recovery;
+  if (!v) return html`<h1>Recovery</h1><${RecoveryState} rc=${rc}/><${Loading} error=${s.loadError}/>`;
   const submit = (e) => {
     e.preventDefault();
     const num = (o) => Object.fromEntries(Object.entries(o).map(([k, x]) => [k, Number(x)]));
     s.save({ recovery: num(v.recovery), ota: num(v.ota) });
   };
   return html`<h1>Recovery</h1>
-    <p class="note info">These timings are stored now. Automatic recovery (restarts, falling back to
-      working settings, the rescue WiFi) arrives in a later firmware update.</p>
+    <p class="lede">When Tailscale stays disconnected the device restarts it, then restarts itself (waiting longer
+      each time). After repeated failed starts it goes back to the last settings that worked, then opens the rescue
+      WiFi. A change to WiFi, Tailscale or web access is undone by itself if the device doesn't reconnect.</p>
+    <${RecoveryState} rc=${rc}/>
+    <${RescueApPanel} rc=${rc}/>
+    <h2>Timings</h2>
     <form onSubmit=${submit}>
       ${RECOVERY_FIELDS.map(([sec, key, label]) => html`<${Field} label=${label} error=${s.errors[`${sec}.${key}`]}>
         <input type="number" min="0" value=${v[sec][key]} onInput=${(e) => setV({ ...v, [sec]: { ...v[sec], [key]: e.target.value } })}/>
@@ -912,8 +1011,100 @@ const NAV = [
   ['firmware', 'Firmware'], ['system', 'System'],
 ];
 
+// ---------------------------------------------------------------- first setup (rescue WiFi, no settings yet)
+
+function Setup() {
+  const [f, setF] = useState({ ssid: '', password: '', auth_key: '', hostname: '', admin: '', admin2: '' });
+  const [scan, setScan] = useState(null);
+  const [err, setErr] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [h, setH] = useState(null);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const doScan = async () => {
+    setScan('scanning');
+    try { setScan((await api('GET', '/api/wifi/scan')).networks); } catch (e) { setScan(e.message); }
+  };
+  useEffect(() => { doScan(); }, []);
+  useEffect(() => {
+    if (!done) return;
+    let stop = false, timer;
+    const poll = async () => {
+      try { const r = await api('GET', '/api/health'); if (!stop) setH(r); } catch (e) { /* the AP may be going */ }
+      if (!stop) timer = setTimeout(poll, 2000);
+    };
+    poll();
+    return () => { stop = true; clearTimeout(timer); };
+  }, [done]);
+  const submit = async (e) => {
+    e.preventDefault();
+    setErr(null);
+    if (f.admin !== f.admin2) { setErr('The two admin passwords differ.'); return; }
+    setBusy(true);
+    try {
+      await api('POST', '/api/setup', { ssid: f.ssid, password: f.password, auth_key: f.auth_key, hostname: f.hostname,
+        admin_password: f.admin });
+      setDone(true);
+    } catch (e2) {
+      const m = errorMap(e2);
+      setErr(Object.keys(m).length ? Object.values(m).join(' ') : e2.message);
+    }
+    setBusy(false);
+  };
+  if (done) {
+    const ts = h && h.ts_state;
+    return html`<div class="setup"><div class="brand"><${Flame} state=${ts === 'connected' ? 'lit' : 'flicker'}/>Pilot Light</div>
+      <h1>Setting up</h1>
+      <div class="panel"><dl class="facts">
+        <dt>WiFi</dt><dd>${h && h.lan_ip ? `connected to ${h.ssid}, address ${h.lan_ip}` : 'connecting…'}</dd>
+        <dt>Tailscale</dt><dd>${ts || '…'}</dd>
+      </dl></div>
+      ${h && h.auth_url && html`<p class="note warn">No auth key was given: <a href=${h.auth_url} target="_blank" rel="noopener noreferrer">
+        open the Tailscale login page</a> and approve this device (on a phone, you may need to switch back to your
+        normal WiFi first; the link keeps working).</p>`}
+      ${ts === 'connected' && html`<p class="note info">Done. This setup WiFi turns off in about a minute. From now on, open
+        ${h.lan_ip ? html`<code>http://${h.lan_ip}/</code> on your network, or ` : ''}the device's tailnet address, and log
+        in with the admin password you just chose.</p>`}
+      <p class="muted">If the WiFi settings are wrong, the device keeps trying; this WiFi stays on, so you can come back
+        here and log in (Settings › WiFi) with the admin password.</p></div>`;
+  }
+  const nets = Array.isArray(scan) ? scan : [];
+  return html`<div class="setup"><div class="brand"><${Flame} state="flicker"/>Pilot Light</div>
+    <h1>Set up this device</h1>
+    <p class="lede">Which WiFi it should join, and how it joins your tailnet. Everything can be changed later.</p>
+    <form onSubmit=${submit}>
+      <${Field} label="WiFi network">
+        <input list="ssids" value=${f.ssid} onInput=${set('ssid')} required maxlength="32" autocomplete="off"/>
+        <datalist id="ssids">${nets.map((n) => html`<option value=${n.ssid}>${n.rssi} dBm, ${n.auth}</option>`)}</datalist>
+      <//>
+      <p class="muted">${scan === 'scanning' ? 'Looking for networks…' : typeof scan === 'string' ? scan
+        : html`${nets.length} networks found. <a href="#" onClick=${(e) => { e.preventDefault(); doScan(); }}>Scan again</a>`}</p>
+      <${Field} label="WiFi password" help="Empty for an open network.">
+        <input type="password" value=${f.password} onInput=${set('password')} autocomplete="off"/>
+      <//>
+      <${Field} label="Tailscale auth key" help="Optional. Without one, a login link appears once WiFi is connected.">
+        <input type="password" value=${f.auth_key} onInput=${set('auth_key')} autocomplete="off" placeholder="tskey-auth-…"/>
+      <//>
+      <${Field} label="Device name" help="Optional: its name in your tailnet.">
+        <input value=${f.hostname} onInput=${set('hostname')} autocomplete="off"/>
+      <//>
+      <${Field} label="Admin password" help="For this web page from now on; 10 characters or more.">
+        <input type="password" value=${f.admin} onInput=${set('admin')} required minlength="10" maxlength="64" autocomplete="new-password"/>
+      <//>
+      <${Field} label="Admin password again">
+        <input type="password" value=${f.admin2} onInput=${set('admin2')} required autocomplete="new-password"/>
+      <//>
+      <div class="actions"><button class="primary" type="submit" disabled=${busy}>${busy ? 'Saving…' : 'Set up'}</button>
+        ${err && html`<span class="err">${err}</span>`}</div>
+    </form></div>`;
+}
+
 function App() {
   const [authed, setAuthed] = useState(!!sessionStorage.getItem(TOKEN));
+  const [setup, setSetup] = useState(false);
+  useEffect(() => {
+    api('GET', '/api/health').then((r) => setSetup(!!r.setup), () => {});
+  }, []);
   const [status, setStatus] = useState(null);
   const [statusErr, setStatusErr] = useState(null);
   const route = useHash();
@@ -935,6 +1126,7 @@ function App() {
     return () => { stop = true; clearTimeout(timer); };
   }, [authed]);
 
+  if (setup) return html`<${Setup}/>`;
   if (!authed) return html`<${Login} onLogin=${() => setAuthed(true)}/>`;
 
   const logout = async () => {
@@ -951,7 +1143,7 @@ function App() {
     'settings/tailscale': () => html`<${TailscalePage}/>`,
     'settings/routing': () => html`<${RoutingPage}/>`,
     'settings/web': () => html`<${WebPage}/>`,
-    'settings/recovery': () => html`<${RecoveryPage}/>`,
+    'settings/recovery': () => html`<${RecoveryPage} status=${status}/>`,
     'settings/password': () => html`<${PasswordPage}/>`,
     'settings/backup': () => html`<${BackupPage} status=${status}/>`,
     'diag/ping': () => html`<${PingPage}/>`,
@@ -970,7 +1162,7 @@ function App() {
         : typeof n === 'string' ? html`<div class="group">${n}</div>`
         : html`<a href=${`#/${n[0]}`} class=${n[2] ? 'sub' : ''} aria-current=${route === n[0] ? 'page' : null}>${n[1]}</a>`)}</nav>
     </aside>
-    <main key=${route}>${route !== 'status' && statusErr && html`<p class="note warn">${statusErr}</p>`}${page()}</main>
+    <main key=${route}><${TrialBanner} rc=${status && status.recovery}/>${route !== 'status' && statusErr && html`<p class="note warn">${statusErr}</p>`}${page()}</main>
   </div>`;
 }
 
