@@ -80,5 +80,5 @@ Live apply
 
 Forwarding guard
 - [x] Normal traffic is not caught: `Forwarding guard: 0 packets dropped` after boot and the tests above.
-- [ ] Subnet route and exit node still work from an off-LAN client (phone on cellular) with the guard in place.
-- [ ] A LAN host that routes a tailnet address via the device is dropped: on a Mac on the LAN, `sudo route -n add -host <tailnet peer IP> <device LAN IP>`, `ping` it: no replies, `status` counts drops, the log shows `Dropped a packet from <LAN host> to <peer>`; then `sudo route -n delete -host <tailnet peer IP>`.
+- [x] Subnet route and exit node still work from an off-LAN client (phone on cellular) with the guard in place.
+- [x] A LAN host that routes a tailnet address via the device is dropped (3 pings → no replies, `3 packets dropped`): on a Mac on the LAN, `sudo route -n add -host <tailnet peer IP> <device LAN IP>`, `ping` it: no replies, `status` counts drops, the log shows `Dropped a packet from <LAN host> to <peer>`; then `sudo route -n delete -host <tailnet peer IP>`.
