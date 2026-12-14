@@ -20,7 +20,7 @@
  *   factory-reset yes     erase settings, password and Tailscale keys, reboot
  *   reboot                restart now
  *
- * The same port speaks Improv Serial (docs/DESIGN.md 8.2): bytes that form
+ * The same port speaks Improv Serial (docs/DESIGN.md 9.3): bytes that form
  * an Improv frame (header "IMPROV") are taken out of the stream and
  * answered with frames; everything else is console input. So ESP Web
  * Tools, or any Improv client, can set the WiFi network over USB.

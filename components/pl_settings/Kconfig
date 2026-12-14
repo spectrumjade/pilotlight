@@ -13,7 +13,10 @@ menu "Pilot Light defaults (empty device)"
     config PL_DEFAULT_MAX_PEERS
         int "Max tailnet peers"
         range 1 64
-        default 32
+        default 64
+        help
+            MicroLink's peer table is built for 64 (CONFIG_ML_MAX_PEERS) and lives
+            in PSRAM, so the memory is spent either way.
 
     config PL_DEFAULT_WEB_LAN
         bool "Serve the web UI on the LAN"

@@ -1,5 +1,5 @@
 /*
- * pl_settings_schema: Pilot Light's runtime settings (docs/DESIGN.md 4.2).
+ * pl_settings_schema: Pilot Light's runtime settings (docs/DESIGN.md 5.2).
  *
  * Pure C + cJSON, host-tested. Storage (NVS), locking and change handling
  * live in the pl_settings component; everything that decides what a valid
@@ -147,7 +147,7 @@ bool pl_settings_import(const pl_settings_t *cur, const pl_settings_t *defaults,
 /* Same content (field by field, ignoring unused buffer space). */
 bool pl_settings_equal(const pl_settings_t *a, const pl_settings_t *b);
 
-/* What a change from a to b needs (docs/DESIGN.md 7.1). Bits: */
+/* What a change from a to b needs (docs/DESIGN.md 5.3). Bits: */
 #define PL_CHANGE_LIVE      (1u << 0)   /* device.led/log_level, recovery.*, ota.*: apply in place */
 #define PL_CHANGE_TS        (1u << 1)   /* tailscale.*, routing.*, device.hostname: MicroLink reinit */
 #define PL_CHANGE_TS_CTRL   (1u << 2)   /* control server (host or key) changed: also drop its peer cache */

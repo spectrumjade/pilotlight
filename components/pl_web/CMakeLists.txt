@@ -1,5 +1,5 @@
 # pl_web: HTTP server, sessions, REST API and the embedded UI
-# (docs/DESIGN.md section 5).
+# (docs/DESIGN.md section 6).
 set(UI_DIR ${CMAKE_CURRENT_LIST_DIR}/../../ui)
 set(UI_FILES
     index.html

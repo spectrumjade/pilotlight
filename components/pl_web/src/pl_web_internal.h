@@ -30,7 +30,7 @@ typedef struct {
     char token[PL_SESSION_HEX_LEN + 1];
 } pl_web_req_t;
 
-/* Run the checks of DESIGN 5.2 in order. On ESP_OK the handler goes on;
+/* Run the checks of DESIGN 6.2 in order. On ESP_OK the handler goes on;
  * otherwise an error response was sent and the handler returns ESP_OK. */
 esp_err_t pl_web_begin(httpd_req_t *req, unsigned flags, pl_body_kind_t body, pl_web_req_t *r);
 

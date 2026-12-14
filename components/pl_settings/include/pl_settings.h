@@ -5,7 +5,7 @@
  * validated (pl_settings_schema) and committed to NVS before it becomes
  * current. Secrets are stored, and handed out only by pl_settings_get().
  *
- * Keys (docs/DESIGN.md 4.1): "cur" (current), "lkg" (last-known-good),
+ * Keys (docs/DESIGN.md 5.1): "cur" (current), "lkg" (last-known-good),
  * "prev" (before a pending risky change), "revfrom" (what was last
  * reverted away from), all JSON. pl_recovery decides when to use which.
  */
@@ -23,7 +23,7 @@ extern "C" {
 #endif
 
 /* Posted on the default event loop after new settings became current.
- * Data: pl_settings_changed_t. Handlers apply their part (DESIGN 7.1). */
+ * Data: pl_settings_changed_t. Handlers apply their part (DESIGN 5.3). */
 ESP_EVENT_DECLARE_BASE(PL_SETTINGS_EVENT);
 enum { PL_SETTINGS_EVT_CHANGED = 0 };
 typedef struct {

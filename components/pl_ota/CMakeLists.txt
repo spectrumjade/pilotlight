@@ -1,5 +1,5 @@
 # pl_ota: firmware upload into the other slot, the strict confirm of a new
-# image, and rollback detection (docs/DESIGN.md section 6).
+# image, and rollback detection (docs/DESIGN.md section 7).
 idf_component_register(
     SRCS "src/pl_ota.c"
     INCLUDE_DIRS "include"

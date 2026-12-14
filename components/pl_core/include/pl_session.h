@@ -1,5 +1,5 @@
 /*
- * Web sessions (docs/DESIGN.md 5.2): up to PL_SESSION_MAX opaque 128-bit
+ * Web sessions (docs/DESIGN.md 6.2): up to PL_SESSION_MAX opaque 128-bit
  * tokens in RAM, each ending after PL_SESSION_IDLE_S without use or
  * PL_SESSION_ABS_S after login. Tokens travel as 32 lowercase hex
  * characters. The caller supplies the random bytes and a monotonic clock

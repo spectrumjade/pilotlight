@@ -1,18 +1,17 @@
 # Backlog
 
-Enhancements to make after the initial plan (phases 1–8 in docs/DESIGN.md) is done. Newest
-notes at the end of each item.
+Enhancements that aren't built yet. Newest notes at the end of each item.
 
-## Done
-
-From the first list (December 2026), after phase 7: MagicDNS name allowed by default, mDNS
-(`<hostname>.local`, measured: +36 KB flash, +2.4 KB static and a 4 KB task stack in internal RAM,
-buffers in PSRAM), favicon, a prominent Tailscale login link, "Maximum peers" with a default of
-64, DERP region by name, blocked-packet count moved to the Routing page, mobile layout, watchdog
-coverage for deadlocks. Details in docs/DESIGN.md and docs/HARDWARE_TEST_CHECKLIST.md.
-
-Still open from that list:
-- **Latency-based home DERP region** in MicroLink, as the full client does (the region setting is
-  only a fallback for when the control server assigns none).
-- **Login link end to end on a fresh node:** the UI part is done; a run with no auth key and no
-  stored node key (the device removed from the tailnet first) is still to do on hardware.
+- **Browser install page.** An ESP Web Tools manifest (`web/install/`) served from GitHub Pages,
+  so a board can be flashed and given WiFi (Improv, already supported) from a browser without
+  ESP-IDF. Needs a release workflow that publishes the binaries.
+- **Latency-based home DERP region** in MicroLink, as the full client does. Today the region
+  setting is only a fallback for when the control server assigns none.
+- **Ethernet uplink** (`pl_uplink_eth.c`: internal EMAC or W5500 via `esp_eth`, ifkey `ETH_DEF`,
+  registered ahead of WiFi). The uplink interface is ready for it (docs/DESIGN.md §3.2).
+- **IPv6 DISCO socket on rebind.** `microlink_rebind()` doesn't recreate MicroLink's IPv6 DISCO
+  socket. A small upstream patch, worth doing only if that socket proves to go stale after a
+  network change.
+- **Zero-copy WireGuard receive.** Off for the reasons in docs/DESIGN.md §10; measure throughput
+  through a subnet route first, and enable it only with a patch that binds its socket to the active
+  uplink.

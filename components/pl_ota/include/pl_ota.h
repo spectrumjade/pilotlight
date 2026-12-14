@@ -1,5 +1,5 @@
 /*
- * Firmware updates (docs/DESIGN.md section 6): upload into the other OTA
+ * Firmware updates (docs/DESIGN.md section 7): upload into the other OTA
  * slot, the strict confirm of a freshly booted image, rollback detection.
  */
 #pragma once

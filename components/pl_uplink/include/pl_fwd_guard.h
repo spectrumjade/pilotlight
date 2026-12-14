@@ -1,5 +1,5 @@
 /*
- * IPv4 forwarding guard (docs/DESIGN.md 3.4).
+ * IPv4 forwarding guard (docs/DESIGN.md 4.4).
  *
  * MicroLink turns IP forwarding on so the tailnet can reach the LAN (subnet
  * routes) and the internet (exit node). lwIP would then also forward the

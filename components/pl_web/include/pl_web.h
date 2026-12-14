@@ -1,5 +1,5 @@
 /*
- * Web server: REST API and UI on port 80 (docs/DESIGN.md section 5).
+ * Web server: REST API and UI on port 80 (docs/DESIGN.md section 6).
  */
 #pragma once
 

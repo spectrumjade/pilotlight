@@ -1,5 +1,5 @@
 /*
- * Web server core (docs/DESIGN.md 5.1, 5.2): one esp_http_server instance
+ * Web server core (docs/DESIGN.md 6.1, 6.2): one esp_http_server instance
  * on [::]:80. Each connection is classified by the local address it arrived
  * on before any HTTP parsing, and refused if that interface isn't allowed;
  * each request then runs the checks of 5.2 in order (interface again,
@@ -206,7 +206,7 @@ cJSON *pl_web_read_json(httpd_req_t *req, size_t max) {
     return doc;
 }
 
-/* ---- the checks of DESIGN 5.2 ---- */
+/* ---- the checks of DESIGN 6.2 ---- */
 
 static char *get_hdr(httpd_req_t *req, const char *name, size_t max) {
     size_t n = httpd_req_get_hdr_value_len(req, name);

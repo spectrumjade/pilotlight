@@ -6,21 +6,25 @@ Pilot Light uses [MicroLink](https://github.com/CamM2325/microlink) as a git sub
 
 The submodule points at the fork **https://github.com/spectrumjade/microlink**, branch
 **`pilotlight`**: the pinned upstream commit plus our patches, one commit each, each written so it
-can be sent upstream unchanged (docs/DESIGN.md section 9).
+can be sent upstream unchanged.
 
 | | Commit |
 |---|---|
 | Upstream base | `ebfd26a` (2026-11-26, MicroLink 2.3.0) |
-| Patches on `pilotlight` | `a5bf1b3` P1, `c5888d3` P2, `b655bb8` P3 (below) |
+| Patches on `pilotlight` | `a5bf1b3` P1, `c5888d3` P2, `b655bb8` P3, `676af9c` P5 (below) |
 
 | Patch | What it adds | Used by |
 |---|---|---|
 | **P1** `a5bf1b3` | `microlink_config_t.derp_region` (0 = `CONFIG_ML_DERP_REGION`) | `tailscale.derp_region` |
 | **P2** `c5888d3` | `CONFIG_ML_CTRL_TLS_SUPPORT` (TLS compiled in, not the default) and `microlink_config_t.ctrl_transport` (default / TLS / plain) | `tailscale.ctrl_transport` |
-| **P3** `b655bb8` | `microlink_get_vpn_ip6()`, `microlink_get_derp_status()` | console `status`, later the web status page |
+| **P3** `b655bb8` | `microlink_get_vpn_ip6()`, `microlink_get_derp_status()` | status (console and web), the web server's tailnet IPv6 check |
+| **P5** `676af9c` | the node's own MagicDNS name and the DERP region names, kept from the netmap: `microlink_get_self_dns_name()`, `microlink_get_derp_regions()` | Host check, Status, relay region by name |
 
-All three are opt-in: with the new fields left at 0 a build behaves exactly as upstream. The
-commits keep MicroLink's CRLF line endings (its `.gitattributes`); edit with tools that preserve
+(P4 was reserved for recreating the IPv6 DISCO socket in `microlink_rebind()`; not written, see
+docs/BACKLOG.md.)
+
+All are opt-in: with the new fields left at 0 and the getters unused, a build behaves exactly as
+upstream. The commits keep MicroLink's CRLF line endings (its `.gitattributes`); edit with tools that preserve
 them, or a patch rewrites every line of the file.
 
 ## Setup

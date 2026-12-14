@@ -1,5 +1,5 @@
 /*
- * pl_ts: owns the MicroLink instance (docs/DESIGN.md 2).
+ * pl_ts: owns the MicroLink instance (docs/DESIGN.md 3.3).
  *
  * One task does all lifecycle work (init/start, rebind on network changes,
  * stop/destroy/init/start when Tailscale settings change), driven by uplink

@@ -1,5 +1,5 @@
 /*
- * Login rate limiter (docs/DESIGN.md 5.2). Per source (an IPv4 address, or
+ * Login rate limiter (docs/DESIGN.md 6.2). Per source (an IPv4 address, or
  * the /64 of an IPv6 address): PL_RL_FREE failures, then each further one
  * locks that source for 2^n s (n = failures beyond the free ones), capped at
  * PL_RL_MAX_LOCK_S. A source's count is forgotten PL_RL_FORGET_S after its

@@ -2,7 +2,7 @@
  * pl_routes: the subnet routes / exit node settings, checked with MicroLink's
  * own parsers (ml_routes_parse / ml_routes_parse6) so that whatever Pilot
  * Light accepts is exactly what microlink_init() will accept, plus stricter
- * rules (docs/DESIGN.md 3.1):
+ * rules (docs/DESIGN.md 4.1):
  *   - an explicit prefix length is required ("192.168.1.0/24", not an address);
  *   - host bits must be zero (MicroLink would silently clear them);
  *   - default routes (/0) are rejected: use exit_node;

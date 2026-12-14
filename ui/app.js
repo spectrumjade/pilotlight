@@ -1,5 +1,5 @@
 // Pilot Light admin UI: Preact components written with htm, no build step.
-// Talks to the REST API in docs/DESIGN.md 5.3. The session token lives in
+// Talks to the REST API in docs/DESIGN.md 6.3. The session token lives in
 // sessionStorage; every request carries X-PilotLight: 1 (CSRF rule).
 import { h, render } from './vendor/preact.mjs';
 import { useState, useEffect, useRef, useCallback } from './vendor/hooks.mjs';

@@ -1,5 +1,5 @@
 # pl_recovery: failed-boot counter, recovery ladder, auto-revert, LKG,
-# rescue AP with captive DNS, deliberate restarts (docs/DESIGN.md 7, 8).
+# rescue AP with captive DNS, deliberate restarts (docs/DESIGN.md 8, 9).
 idf_component_register(
     SRCS "src/pl_recovery.c" "src/pl_captive_dns.c"
     INCLUDE_DIRS "include"

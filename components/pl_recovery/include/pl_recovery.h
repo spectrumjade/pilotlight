@@ -1,5 +1,5 @@
 /*
- * pl_recovery (docs/DESIGN.md 7, 8.1, 8.4): the failed-boot counter and the
+ * pl_recovery (docs/DESIGN.md 8, 9.1, 9.6): the failed-boot counter and the
  * boot-time choice of settings, the runtime recovery ladder, auto-revert of
  * risky settings changes, last-known-good promotion, the rescue AP, and
  * deliberate restarts and factory reset. The decisions themselves are the

@@ -1,5 +1,5 @@
 /*
- * pl_uplink: how the device reaches the network (docs/DESIGN.md 2).
+ * pl_uplink: how the device reaches the network (docs/DESIGN.md 3.2).
  *
  * An uplink is a small interface (start/stop, is_up, netif, info, event
  * callback). The uplink manager keeps a priority-ordered list, makes the
@@ -99,7 +99,7 @@ typedef struct {
  * couldn't scan (e.g. busy connecting). */
 int pl_uplink_wifi_scan(pl_wifi_scan_entry_t *out, int max);
 
-/* Rescue / provisioning access point (docs/DESIGN.md 8.1), alongside the
+/* Rescue / provisioning access point (docs/DESIGN.md 9.1), alongside the
  * station: WPA2, 192.168.4.1/24, DHCP offers the device as router and DNS
  * (so phones show their captive-portal page; the forwarding guard keeps AP
  * clients from reaching anything but the device). The AP follows the

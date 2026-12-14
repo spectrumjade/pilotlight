@@ -1,5 +1,5 @@
 /*
- * Status LED patterns and BOOT button holds (docs/DESIGN.md 8.3), pure.
+ * Status LED patterns and BOOT button holds (docs/DESIGN.md 9.5), pure.
  * The device shell polls every 100 ms: pl_button_step() with the button
  * level, pl_led_pick() with the device state, pl_led_on() for the LED.
  */

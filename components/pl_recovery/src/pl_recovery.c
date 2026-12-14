@@ -1,5 +1,5 @@
 /*
- * Recovery (docs/DESIGN.md 7, 8.1, 8.4). The decisions are pl_ladder.c's;
+ * Recovery (docs/DESIGN.md 8, 9.1, 9.6). The decisions are pl_ladder.c's;
  * this file keeps their state in NVS, feeds them once a second, and acts.
  *
  * NVS: pl_sys/boot_fail (u8, failed boots so far, this one included until

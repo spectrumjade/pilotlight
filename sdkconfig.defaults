@@ -22,7 +22,7 @@ CONFIG_PARTITION_TABLE_OFFSET=0x8000
 
 # --- OTA: bootloader rollback, our own (stricter) confirm --------------------
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
-# MicroLink's built-in confirm-on-CONNECTED is replaced by pl_ota (DESIGN 6.3)
+# MicroLink's built-in confirm-on-CONNECTED is replaced by pl_ota (DESIGN 7.3)
 # CONFIG_ML_OTA_ROLLBACK is not set
 
 # --- Console: native USB Serial/JTAG (also carries Improv-serial) ------------

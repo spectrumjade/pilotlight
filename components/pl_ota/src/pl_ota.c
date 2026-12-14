@@ -1,5 +1,5 @@
 /*
- * Firmware updates (docs/DESIGN.md section 6).
+ * Firmware updates (docs/DESIGN.md section 7).
  *
  * Upload: the first bytes of the image are checked (ESP32-S3 image, project
  * "pilotlight") before the other slot is touched; then the image's range is

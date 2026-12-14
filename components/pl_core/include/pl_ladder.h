@@ -1,5 +1,5 @@
 /*
- * The recovery state machines of docs/DESIGN.md 7.1 and 7.2, pure (no
+ * The recovery state machines of docs/DESIGN.md 8.1 to 8.3, pure (no
  * ESP-IDF): what to do at boot after some failed boots, the runtime
  * ladder (restart MicroLink, reboot with backoff, mark healthy, promote
  * the settings to last-known-good), and the auto-revert window of a risky

@@ -1,5 +1,5 @@
 /*
- * Admin password, sessions and the login rate limiter (docs/DESIGN.md 5.2).
+ * Admin password, sessions and the login rate limiter (docs/DESIGN.md 6.2).
  *
  * The password is stored as PBKDF2-HMAC-SHA256 (random 16-byte salt) in NVS
  * pl_sys/auth. A first boot generates one and prints it on the serial

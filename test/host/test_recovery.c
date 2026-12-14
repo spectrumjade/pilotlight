@@ -1,4 +1,4 @@
-/* Recovery state machines (DESIGN 7.1, 7.2), LED/button (8.3), Improv (8.2). */
+/* Recovery state machines (DESIGN 8), LED/button (9.5), Improv (9.3). */
 #include "pl_improv.h"
 #include "pl_ladder.h"
 #include "pl_led.h"

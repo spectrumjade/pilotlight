@@ -1,6 +1,6 @@
 /*
  * Diagnostics: the log ring, ping, a TCP connect test and coredump access
- * (docs/DESIGN.md 5.3). All calls are blocking and meant for the web
+ * (docs/DESIGN.md 6.3). All calls are blocking and meant for the web
  * server's task.
  */
 #pragma once

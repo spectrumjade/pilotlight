@@ -1,7 +1,6 @@
 /*
- * REST API handlers (docs/DESIGN.md 5.3). Every handler starts with
+ * REST API handlers (docs/DESIGN.md 6.3). Every handler starts with
  * pl_web_begin(), which runs the interface, Host, CSRF and session checks.
- * Settings confirm/revert (phase 7) and OTA (phase 6) are not here yet.
  */
 #include <ctype.h>
 #include <inttypes.h>

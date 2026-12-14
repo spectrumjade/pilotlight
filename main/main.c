@@ -3,8 +3,9 @@
  *
  * Boot order: log ring, banner, NVS, OTA state, recovery (counts the boot
  * and loads the settings it picks), admin password, board, network stack,
- * serial console, Tailscale manager, uplink (WiFi), web server, firmware
- * confirm, recovery ladder. Then the main task runs the LED and button.
+ * serial console, Tailscale manager, uplink (WiFi), mDNS, web server,
+ * firmware confirm, recovery ladder. Then the main task runs the LED and
+ * button.
  */
 #include <inttypes.h>
 #include <stdlib.h>
@@ -99,7 +100,7 @@ static void on_settings_changed(void *arg, esp_event_base_t base, int32_t id, vo
     free(s);
 }
 
-/* LED and BOOT button (docs/DESIGN.md 8.3; patterns in pl_led.c). Hold
+/* LED and BOOT button (docs/DESIGN.md 9.5; patterns in pl_led.c). Hold
  * BOOT 5 s for the rescue AP, 15 s for a factory reset: the LED changes
  * pattern at each mark so you know when to let go. */
 static void status_loop(void) {

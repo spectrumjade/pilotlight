@@ -1,5 +1,5 @@
 /*
- * Request checks for the web server (docs/DESIGN.md 5.2): the Host header
+ * Request checks for the web server (docs/DESIGN.md 6.2): the Host header
  * rule (DNS-rebinding defense) and the CSRF rule. Pure functions.
  */
 #pragma once
