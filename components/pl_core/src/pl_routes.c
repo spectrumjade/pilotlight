@@ -1,6 +1,7 @@
 #include "pl_routes.h"
 #include "ml_routes.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static bool has_sep(const char *s) {
@@ -64,11 +65,16 @@ bool pl_route_check(const char *s, pl_route_family_t *family,
 
 void pl_routes_check_list(const char routes[][PL_ROUTE_STR_MAX], int count, bool exit_node,
                           const char *path, pl_errors_t *errs) {
-    char canon[PL_ROUTES_MAX][PL_ROUTE_STR_MAX];
     int n4 = exit_node ? 1 : 0, n6 = 0;
     char p[PL_ERROR_PATH_MAX];
     if (count < 0 || count > PL_ROUTES_MAX) {
         pl_errors_add(errs, path, "at most %d prefixes", PL_ROUTES_MAX);
+        return;
+    }
+    /* On the heap: this runs on small embedded task stacks. */
+    char (*canon)[PL_ROUTE_STR_MAX] = calloc(PL_ROUTES_MAX, PL_ROUTE_STR_MAX);
+    if (!canon) {
+        pl_errors_add(errs, path, "out of memory");
         return;
     }
     for (int i = 0; i < count; i++) {
@@ -95,6 +101,7 @@ void pl_routes_check_list(const char routes[][PL_ROUTE_STR_MAX], int count, bool
     if (n6 > PL_ROUTES_MAX_V6) {
         pl_errors_add(errs, path, "at most %d IPv6 prefixes", PL_ROUTES_MAX_V6);
     }
+    free(canon);
 }
 
 int pl_routes_build(const char routes[][PL_ROUTE_STR_MAX], int count, bool exit_node,

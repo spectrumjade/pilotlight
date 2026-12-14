@@ -81,6 +81,13 @@ CONFIG_ML_MAX_PEERS=64
 # CONFIG_ML_ENABLE_CONFIG_HTTPD is not set
 CONFIG_ML_PRIORITY_PEER_IP=""
 
+# app_main runs the whole init sequence (NVS, settings, netif, WiFi):
+# the 3.5 KB default overflowed on hardware.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+# The default event loop runs the uplink handlers (which log and query the
+# netif); 2304 left only ~250 bytes on hardware with debug logging.
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+
 # --- Logging ---------------------------------------------------------------------
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 # Compile every level in (+~46 KB) so the runtime device.log_level setting

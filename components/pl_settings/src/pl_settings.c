@@ -65,16 +65,19 @@ static esp_err_t read_key(const char *key, pl_settings_t *out, bool *migrated) {
         ESP_LOGE(TAG, "\"%s\": not valid JSON", key);
         return ESP_ERR_INVALID_STATE;
     }
-    pl_errors_t e;
-    pl_errors_clear(&e);
-    int ver = pl_settings_migrate(doc, &e);
-    bool ok = ver > 0 && pl_settings_from_json(doc, &s_defaults, false, out, &e) &&
-              pl_settings_validate(out, &e);
-    cJSON_Delete(doc);
-    if (!ok) {
-        log_errors(key, &e);
-        return ESP_ERR_INVALID_STATE;
+    pl_errors_t *e = malloc(sizeof(*e));   /* ~2.5 KB: not on the caller's stack */
+    if (!e) {
+        cJSON_Delete(doc);
+        return ESP_ERR_NO_MEM;
     }
+    pl_errors_clear(e);
+    int ver = pl_settings_migrate(doc, e);
+    bool ok = ver > 0 && pl_settings_from_json(doc, &s_defaults, false, out, e) &&
+              pl_settings_validate(out, e);
+    cJSON_Delete(doc);
+    if (!ok) log_errors(key, e);
+    free(e);
+    if (!ok) return ESP_ERR_INVALID_STATE;
     if (migrated) *migrated = ver != PL_SETTINGS_VERSION;
     if (ver != PL_SETTINGS_VERSION) {
         ESP_LOGW(TAG, "\"%s\": migrated settings from version %d to %d", key, ver, PL_SETTINGS_VERSION);
@@ -210,12 +213,13 @@ esp_err_t pl_settings_patch(const cJSON *patch, pl_errors_t *errs, bool *changed
 }
 
 esp_err_t pl_settings_set(const pl_settings_t *s) {
-    pl_errors_t e;
-    pl_errors_clear(&e);
-    if (!pl_settings_validate(s, &e)) {
-        log_errors("set", &e);
-        return ESP_ERR_INVALID_ARG;
-    }
+    pl_errors_t *e = malloc(sizeof(*e));
+    if (!e) return ESP_ERR_NO_MEM;
+    pl_errors_clear(e);
+    bool ok = pl_settings_validate(s, e);
+    if (!ok) log_errors("set", e);
+    free(e);
+    if (!ok) return ESP_ERR_INVALID_ARG;
     lock();
     esp_err_t err = write_key(KEY_CUR, s);
     if (err == ESP_OK) {

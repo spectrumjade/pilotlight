@@ -4,14 +4,17 @@ Things that can only be checked on a real board (Seeed XIAO ESP32-S3 unless note
 else is covered by the firmware build and the host tests in CI. Each phase adds items; tick them
 off as they pass on hardware, and note the firmware version you tested.
 
+Results so far: XIAO ESP32-S3 (ESP32-S3 rev v0.2, 8 MB GD flash, 8 MB AP octal PSRAM),
+firmware after f7a4004, 2026-12-13.
+
 ## Phase 2: skeleton
 
 Flash: `idf.py -p <port> flash monitor` (ESP-IDF v5.5.6).
 
-- [ ] Flashes over the native USB port; the console appears on USB Serial/JTAG.
-- [ ] Boot banner shows the version, `Board: Seeed XIAO ESP32-S3`, running slot `ota_0`, and a reset reason.
-- [ ] `PSRAM: 8388608 bytes` (octal PSRAM detected at 80 MHz, no PSRAM errors in the boot log).
-- [ ] Partition table in the boot log matches `partitions.csv` (nvs 64K, otadata, phy_init, nvs_keys, ota_0/ota_1 3584K, coredump 128K).
+- [x] Flashes over the native USB port; the console appears on USB Serial/JTAG.
+- [x] Boot banner shows the version, `Board: Seeed XIAO ESP32-S3`, running slot `ota_0`, and a reset reason.
+- [x] `PSRAM: 8388608 bytes` (octal PSRAM detected at 80 MHz, no PSRAM errors in the boot log).
+- [x] Partition table in the boot log matches `partitions.csv` (nvs 64K, otadata, phy_init, nvs_keys, ota_0/ota_1 3584K, coredump 128K).
 - [ ] The user LED (orange, GPIO21) works and is active-low. (From phase 3 the pattern follows the status: see below.)
 - [ ] Pressing / releasing BOOT logs `BOOT button pressed` / `released`.
 - [ ] Holding BOOT while pressing RESET still enters the ROM download mode (strapping unaffected).
@@ -23,11 +26,11 @@ Provision over the serial console (`idf.py -p <port> monitor`, then type command
 
 Settings store
 - [ ] On an erased device (`idf.py erase-flash`, then flash): logs `No settings stored`, the hostname is `pilotlight-xxxxxx` (last 3 bytes of the STA MAC), and it asks for WiFi.
-- [ ] `settings` prints the defaults; secrets show as `{"set": false}`.
+- [x] `settings` prints the defaults; secrets show as `{"set": false}`.
 - [ ] `set {"wifi":{"networks":[{"ssid":"<ssid>","password":"<psk>"}]}}` replies `Saved`; `settings` then shows the password as `{"set": true}`, never its value; the PSK does not appear anywhere in the log.
-- [ ] A bad value is rejected with a path, e.g. `set {"wifi":{"networks":[{"ssid":"x","password":"short"}]}}` → `wifi.networks[0].password: ...`; nothing is saved.
-- [ ] Settings survive `reboot` and a power cycle.
-- [ ] `set {"device":{"log_level":"debug"}}` + `reboot` gives debug logs; `"info"` restores.
+- [x] A bad value is rejected with a path (checked: host bits in a route, unknown field, ctrl_host without a noise key), e.g. `set {"wifi":{"networks":[{"ssid":"x","password":"short"}]}}` → `wifi.networks[0].password: ...`; nothing is saved.
+- [x] Settings survive `reboot` (power cycle not yet tried).
+- [x] `set {"device":{"log_level":"debug"}}` + `reboot` gives debug logs; `"info"` restores.
 - [ ] `set {"device":{"led":false}}` + `reboot`: LED stays off.
 
 WiFi uplink
@@ -42,7 +45,7 @@ WiFi uplink
 - [ ] Country `"US"` / tx_power_dbm 10 are applied (check `esp_wifi` log line or RSSI drop at the AP).
 
 MicroLink
-- [ ] Not provisioned (no WiFi): MicroLink is not started; `status` says `not started (no WiFi configured)`.
+- [x] Not provisioned (no WiFi): MicroLink is not started; `status` says `not started (no WiFi configured)`.
 - [ ] No auth key: after WiFi is up, the log prints `Log in to add this device to your tailnet: https://login.tailscale.com/...`; opening it adds the device; state goes to `connected`.
 - [ ] With an auth key (`set {"tailscale":{"auth_key":"tskey-auth-..."}}`): joins without interaction; `status` shows the 100.x address and peers.
 - [ ] A revoked/expired key logs `auth failed` with the hint.
@@ -53,4 +56,5 @@ MicroLink
 - [ ] Router reboots (DHCP may give a new address): `Network changed: rebinding MicroLink`, the tailnet address keeps working without a device reboot.
 - [ ] Headscale: `ctrl_host` + `ctrl_noise_key` set; joins the Headscale server.
 - [ ] `max_peers` and `priority_peer` honoured on a tailnet with more peers than the limit.
+- [ ] `status` stack headroom: every task keeps > 1 KB after WiFi + Tailscale have connected (first boot, unprovisioned: main 5928, pl_ts 5272, pl_wifi 3772, console 3084, sys_evt 2036, tiT 1196).
 - [ ] 24 h soak: no reboots, heap minimum (`status`) stable.

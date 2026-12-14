@@ -30,7 +30,7 @@ static const char *TAG = "pl_wifi";
 #define CONNECT_TIMEOUT_MS  30000      /* associate + DHCP */
 #define STABLE_MS           60000      /* a connection this long resets the backoff */
 #define MAX_SCAN_RECORDS    32
-#define TASK_STACK          4096
+#define TASK_STACK          6144
 
 #define BIT_CONNECTED       BIT0       /* associated (L2) */
 #define BIT_GOT_IP          BIT1
@@ -271,6 +271,9 @@ static esp_err_t wifi_start(pl_uplink_t *u, const pl_settings_t *s) {
     esp_netif_set_hostname(s_wifi.netif, s->device.hostname);   /* DHCP option 12 */
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    /* Never read or write the driver's own NVS copy (which may hold another
+     * firmware's credentials); esp_wifi_set_storage() below covers writes too. */
+    cfg.nvs_enable = 0;
     esp_err_t err = esp_wifi_init(&cfg);
     if (err != ESP_OK) return err;
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL));

@@ -491,15 +491,10 @@ static bool psk_ok(const char *p) {
     return n >= 8 && n <= 63 && pl_text_printable(p, true);     /* passphrase */
 }
 
-bool pl_settings_validate(const pl_settings_t *s, pl_errors_t *e) {
-    uint8_t before = e ? e->count : 0;
-    bool trunc_before = e ? e->truncated : false;
+static bool validate_into(const pl_settings_t *s, pl_errors_t *e) {
+    uint8_t before = e->count;
+    bool trunc_before = e->truncated;
     char p[PL_ERROR_PATH_MAX];
-    pl_errors_t local;
-    if (!e) {
-        pl_errors_clear(&local);
-        e = &local;
-    }
 
     /* device */
     if (!pl_text_hostname_ok(s->device.hostname)) {
@@ -610,6 +605,18 @@ bool pl_settings_validate(const pl_settings_t *s, pl_errors_t *e) {
     range_u32(e, "ota.confirm_timeout_s", s->ota.confirm_timeout_s, 60, 1800);
 
     return e->count == before && e->truncated == trunc_before;
+}
+
+bool pl_settings_validate(const pl_settings_t *s, pl_errors_t *e) {
+    if (e) return validate_into(s, e);
+    /* No caller list: use a heap one (a pl_errors_t is ~2.5 KB, too big for
+     * the small stacks this runs on). */
+    pl_errors_t *tmp = malloc(sizeof(*tmp));
+    if (!tmp) return false;
+    pl_errors_clear(tmp);
+    bool ok = validate_into(s, tmp);
+    free(tmp);
+    return ok;
 }
 
 /* ============================================================================
