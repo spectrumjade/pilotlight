@@ -85,16 +85,42 @@ static esp_err_t init_nvs(void) {
     return err;
 }
 
+static volatile bool s_led_enabled = true;
+
+/* Settings changes that pl_ts doesn't own (it restarts MicroLink itself on
+ * PL_CHANGE_TS). Runs on the default event loop: hand off, don't block. */
+static void on_settings_changed(void *arg, esp_event_base_t base, int32_t id, void *data) {
+    (void)arg;
+    (void)base;
+    const pl_settings_changed_t *ev = data;
+    if (id != PL_SETTINGS_EVT_CHANGED || !ev) return;
+    pl_settings_t *s = malloc(sizeof(*s));
+    if (!s) {
+        ESP_LOGE(TAG, "Out of memory applying settings; they apply at reboot");
+        return;
+    }
+    pl_settings_get(s);
+    if (ev->changes & PL_CHANGE_LIVE) {
+        s_led_enabled = s->device.led;
+        esp_log_level_set("*", (esp_log_level_t)s->device.log_level);
+    }
+    if (ev->changes & PL_CHANGE_HOSTNAME) pl_uplink_wifi_set_hostname(s->device.hostname);
+    if (ev->changes & PL_CHANGE_UPLINK) pl_uplink_wifi_reconfigure(s);
+    if (ev->changes & PL_CHANGE_WEB) ESP_LOGI(TAG, "Web settings saved (the web server arrives in a later version)");
+    memset(s, 0, sizeof(*s));   /* holds secrets */
+    free(s);
+}
+
 /* LED: solid while Tailscale is connected, slow blink while connecting,
  * fast blink with no uplink, off if the user turned it off. The BOOT
  * button is only reported for now (phase 7 gives it actions). */
-static void status_loop(bool led_enabled) {
+static void status_loop(void) {
     bool was_pressed = false;
     for (uint32_t tick = 0;; tick++) {
         pl_ts_status_t ts;
         pl_ts_get_status(&ts);
         bool on;
-        if (!led_enabled) {
+        if (!s_led_enabled) {
             on = false;
         } else if (ts.running && ts.state == ML_STATE_CONNECTED) {
             on = true;
@@ -129,6 +155,8 @@ void app_main(void) {
     ESP_ERROR_CHECK(pl_board_init());
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
+    ESP_ERROR_CHECK(esp_event_handler_register(PL_SETTINGS_EVENT, PL_SETTINGS_EVT_CHANGED,
+                                               on_settings_changed, NULL));
 
     err = pl_console_start();
     if (err != ESP_OK) ESP_LOGE(TAG, "Console failed to start: %s", esp_err_to_name(err));
@@ -137,13 +165,13 @@ void app_main(void) {
     if (s->wifi.count == 0) {
         ESP_LOGW(TAG, "No WiFi network configured. Provision over the serial console, e.g.:");
         ESP_LOGW(TAG, "  set {\"wifi\":{\"networks\":[{\"ssid\":\"MyWiFi\",\"password\":\"...\"}]}}");
-        ESP_LOGW(TAG, "then: reboot");
+        ESP_LOGW(TAG, "(changes apply at once)");
     }
     err = pl_uplink_mgr_start(s);
     if (err != ESP_OK) ESP_LOGE(TAG, "Uplink failed to start: %s", esp_err_to_name(err));
 
-    bool led = s->device.led;
+    s_led_enabled = s->device.led;
     memset(s, 0, sizeof(*s));   /* holds secrets */
     free(s);
-    status_loop(led);
+    status_loop();
 }

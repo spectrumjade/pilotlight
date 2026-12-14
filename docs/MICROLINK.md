@@ -11,7 +11,17 @@ can be sent upstream unchanged (docs/DESIGN.md section 9).
 | | Commit |
 |---|---|
 | Upstream base | `ebfd26a` (2026-11-26, MicroLink 2.3.0) |
-| Patches on `pilotlight` | none yet (P1–P3 arrive in phase 4) |
+| Patches on `pilotlight` | `a5bf1b3` P1, `c5888d3` P2, `b655bb8` P3 (below) |
+
+| Patch | What it adds | Used by |
+|---|---|---|
+| **P1** `a5bf1b3` | `microlink_config_t.derp_region` (0 = `CONFIG_ML_DERP_REGION`) | `tailscale.derp_region` |
+| **P2** `c5888d3` | `CONFIG_ML_CTRL_TLS_SUPPORT` (TLS compiled in, not the default) and `microlink_config_t.ctrl_transport` (default / TLS / plain) | `tailscale.ctrl_transport` |
+| **P3** `b655bb8` | `microlink_get_vpn_ip6()`, `microlink_get_derp_status()` | console `status`, later the web status page |
+
+All three are opt-in: with the new fields left at 0 a build behaves exactly as upstream. The
+commits keep MicroLink's CRLF line endings (its `.gitattributes`); edit with tools that preserve
+them, or a patch rewrites every line of the file.
 
 ## Setup
 
@@ -27,9 +37,11 @@ git submodule update --init --recursive
 cd third_party/microlink
 git remote add upstream https://github.com/CamM2325/microlink.git   # once
 git checkout pilotlight
-# edit, build Pilot Light, run MicroLink's own host tests:
-#   cmake -S test/host -B build-host -DLWIP_INCLUDE_DIR=$IDF_PATH/components/lwip/lwip/src/include
-#   cmake --build build-host && ctest --test-dir build-host --output-on-failure
+# edit, build Pilot Light, run MicroLink's own host tests. They need Linux (on macOS the
+# system headers and lwIP both define htons and -Werror stops the build), e.g. in the IDF image:
+#   docker run --rm -v "$PWD":/ml:ro espressif/idf:v5.5.6 bash -c 'cmake -S /ml/test/host -B /tmp/b \
+#     -DLWIP_INCLUDE_DIR=$IDF_PATH/components/lwip/lwip/src/include && cmake --build /tmp/b -j8 && ctest --test-dir /tmp/b'
+
 git commit            # one patch = one commit, message in MicroLink's style
 git push origin pilotlight
 cd ../..

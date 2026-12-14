@@ -1,8 +1,9 @@
 /*
  * pl_ts: owns the MicroLink instance (docs/DESIGN.md 2).
  *
- * One task does all lifecycle work (init/start/rebind, later reinit), driven
- * by uplink events, and polls MicroLink's state at 1 Hz: MicroLink's own
+ * One task does all lifecycle work (init/start, rebind on network changes,
+ * stop/destroy/init/start when Tailscale settings change), driven by uplink
+ * and settings events, and polls MicroLink's state at 1 Hz: MicroLink's own
  * state callback only reports some transitions and runs on MicroLink's
  * tasks, where microlink_stop() is refused.
  *
@@ -24,6 +25,11 @@ typedef struct {
     bool running;                      /* a MicroLink instance exists */
     microlink_state_t state;
     uint32_t vpn_ip;                   /* host byte order, 0 if none */
+    bool has_ip6;                      /* the control plane assigned a tailnet IPv6 address */
+    bool ip6_in_use;                   /* ... and it is configured (exit node / IPv6 routes) */
+    uint8_t vpn_ip6[16];
+    uint16_t derp_region;              /* home DERP region in use, 0 before the netmap */
+    bool derp_connected;
     int peer_count;
     uint32_t connected_for_s;          /* 0 if not CONNECTED */
     uint32_t init_failures;
@@ -36,6 +42,10 @@ typedef struct {
 esp_err_t pl_ts_start(void);
 
 void pl_ts_get_status(pl_ts_status_t *out);
+
+/* Restart MicroLink with the current settings (asynchronous). Settings
+ * changes restart it by themselves (PL_SETTINGS_EVT_CHANGED). */
+void pl_ts_restart(void);
 
 /* Copy up to max peers; returns the number copied. */
 int pl_ts_get_peers(microlink_peer_info_t *out, int max);

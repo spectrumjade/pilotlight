@@ -11,6 +11,8 @@
 
 static const char *TAG = "pl_settings";
 
+ESP_EVENT_DEFINE_BASE(PL_SETTINGS_EVENT);
+
 #define NS        "pl_cfg"
 #define KEY_CUR   "cur"
 #define KEY_LKG   "lkg"
@@ -190,25 +192,37 @@ bool pl_settings_is_provisioned(void) {
     return p;
 }
 
-esp_err_t pl_settings_patch(const cJSON *patch, pl_errors_t *errs, bool *changed) {
-    if (changed) *changed = false;
+static void post_changed(unsigned changes) {
+    if (!changes) return;
+    pl_settings_changed_t ev = { .changes = changes };
+    esp_err_t err = esp_event_post(PL_SETTINGS_EVENT, PL_SETTINGS_EVT_CHANGED, &ev, sizeof(ev),
+                                   pdMS_TO_TICKS(1000));
+    if (err != ESP_OK) ESP_LOGE(TAG, "Couldn't announce the change (%s); it applies at reboot", esp_err_to_name(err));
+}
+
+esp_err_t pl_settings_patch(const cJSON *patch, pl_errors_t *errs, unsigned *changes) {
+    unsigned bits = 0;
+    if (changes) *changes = 0;
     pl_settings_t *next = malloc(sizeof(*next));
     if (!next) return ESP_ERR_NO_MEM;
     esp_err_t err = ESP_OK;
     lock();
     if (!pl_settings_apply_patch(&s_cur, &s_defaults, patch, next, errs)) {
         err = ESP_ERR_INVALID_ARG;
-    } else if (!pl_settings_equal(&s_cur, next)) {
+    } else if ((bits = pl_settings_diff(&s_cur, next)) != 0) {
         err = write_key(KEY_CUR, next);
         if (err == ESP_OK) {
             s_cur = *next;
             s_source = PL_SETTINGS_SRC_STORED;
-            if (changed) *changed = true;
+        } else {
+            bits = 0;
         }
     }
     unlock();
     memset(next, 0, sizeof(*next));
     free(next);
+    if (changes) *changes = bits;
+    post_changed(bits);
     return err;
 }
 
@@ -220,13 +234,16 @@ esp_err_t pl_settings_set(const pl_settings_t *s) {
     if (!ok) log_errors("set", e);
     free(e);
     if (!ok) return ESP_ERR_INVALID_ARG;
+    unsigned bits = 0;
     lock();
     esp_err_t err = write_key(KEY_CUR, s);
     if (err == ESP_OK) {
+        bits = pl_settings_diff(&s_cur, s);
         s_cur = *s;
         s_source = PL_SETTINGS_SRC_STORED;
     }
     unlock();
+    post_changed(bits);
     return err;
 }
 

@@ -13,7 +13,7 @@
  *   set <json>            merge-patch the settings, e.g.
  *                           set {"wifi":{"networks":[{"ssid":"Home","password":"..."}]}}
  *                           set {"tailscale":{"auth_key":"tskey-auth-..."}}
- *                         (changes take effect after "reboot")
+ *                         (applied at once: WiFi reconnects, Tailscale restarts)
  *   reboot                restart now
  */
 #include "pl_console.h"
@@ -30,6 +30,7 @@
 #include "pl_settings.h"
 #include "pl_text.h"
 #include "pl_ts.h"
+#include "pl_fwd_guard.h"
 #include "pl_uplink.h"
 
 static const char *TAG = "console";
@@ -49,7 +50,7 @@ static void cmd_help(void) {
         "  set <json>        merge-patch settings, e.g.\n"
         "                    set {\"wifi\":{\"networks\":[{\"ssid\":\"Home\",\"password\":\"...\"}]}}\n"
         "                    set {\"tailscale\":{\"auth_key\":\"tskey-auth-...\"}}\n"
-        "                    (takes effect after reboot)\n"
+        "                    (applied at once)\n"
         "  reboot            restart\n");
 }
 
@@ -75,11 +76,21 @@ static void cmd_status(void) {
         printf(", %d peer%s", ts.peer_count, ts.peer_count == 1 ? "" : "s");
         if (ts.connected_for_s) printf(", up %lu s", (unsigned long)ts.connected_for_s);
         printf("\n");
+        if (ts.has_ip6) {
+            printf("           IPv6 " IPV6STR "%s\n", IPV62STR(*(const esp_ip6_addr_t *)ts.vpn_ip6),
+                   ts.ip6_in_use ? "" : " (assigned, unused: no exit node or IPv6 route)");
+        }
+        if (ts.derp_region) {
+            printf("           DERP region %u, relay %s\n", ts.derp_region,
+                   ts.derp_connected ? "connected" : "not connected");
+        }
         if (ts.advertised_routes[0]) printf("           advertising %s\n", ts.advertised_routes);
         if (ts.auth_url[0]) printf("           log in at %s\n", ts.auth_url);
     }
     static const char *src[] = { "defaults", "stored", "last-known-good" };
     printf("Settings: %s\n", src[pl_settings_source()]);
+    printf("Forwarding guard: %lu packet%s dropped\n", (unsigned long)pl_fwd_guard_drops(),
+           pl_fwd_guard_drops() == 1 ? "" : "s");
     printf("Uptime %llu s, heap free %u internal / %u PSRAM (min internal %u)\n",
            (unsigned long long)(esp_timer_get_time() / 1000000),
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
@@ -121,8 +132,8 @@ static void cmd_set(const char *json) {
         return;
     }
     pl_errors_clear(e);
-    bool changed = false;
-    esp_err_t err = pl_settings_patch(patch, e, &changed);
+    unsigned changes = 0;
+    esp_err_t err = pl_settings_patch(patch, e, &changes);
     cJSON_Delete(patch);
     if (err == ESP_ERR_INVALID_ARG) {
         out("Rejected:\n");
@@ -134,9 +145,14 @@ static void cmd_set(const char *json) {
     } else if (err != ESP_OK) {
         printf("Saving failed: %s\n", esp_err_to_name(err));
         fflush(stdout);
-    } else if (changed) {
+    } else if (changes) {
         ESP_LOGI(TAG, "Settings changed from the console");
-        out("Saved. Type \"reboot\" to apply.\n");
+        printf("Saved and applied:%s%s%s%s\n",
+               (changes & PL_CHANGE_LIVE) ? " device" : "",
+               (changes & PL_CHANGE_UPLINK) ? " WiFi (reconnecting)" : "",
+               (changes & PL_CHANGE_TS) ? " Tailscale (restarting)" : "",
+               (changes & PL_CHANGE_WEB) ? " web (saved for later)" : "");
+        fflush(stdout);
     } else {
         out("No change.\n");
     }

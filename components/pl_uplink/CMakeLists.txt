@@ -1,6 +1,16 @@
 idf_component_register(
     SRCS "src/pl_uplink.c"
          "src/pl_uplink_wifi.c"
+         "src/pl_fwd_guard.c"
     INCLUDE_DIRS "include"
-    REQUIRES pl_core pl_settings esp_netif esp_event esp_wifi esp_timer
+    REQUIRES pl_core pl_settings esp_netif esp_event esp_wifi esp_timer lwip
 )
+
+# Compile our lwIP hooks (pl_lwip_hooks.h) into the lwip component. Only
+# lwIP's own sources see them, which is where the hooks are called.
+idf_component_get_property(lwip_lib lwip COMPONENT_LIB)
+target_compile_definitions(${lwip_lib} PRIVATE "ESP_IDF_LWIP_HOOK_FILENAME=\"pl_lwip_hooks.h\"")
+target_include_directories(${lwip_lib} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/include")
+# lwIP calls the hook, so make sure the linker keeps it whatever the
+# archive order.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-u pl_fwd_guard_ip4_input")

@@ -87,6 +87,9 @@ pl_uplink_t *pl_uplink_wifi_get(void);
  * reconnect from the highest-priority network. */
 void pl_uplink_wifi_reconfigure(const pl_settings_t *s);
 
+/* Hostname for DHCP, taken from the next lease renewal on. */
+void pl_uplink_wifi_set_hostname(const char *hostname);
+
 #ifdef __cplusplus
 }
 #endif

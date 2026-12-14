@@ -63,3 +63,22 @@ MicroLink
 - [ ] Seen once: after the console `reboot` command, the USB serial link stopped answering (console and esptool) while the firmware kept running (LED solid); unplugging fixed it. An earlier `reboot` was fine. Repeat a few times; if it recurs, investigate the restart path (USB Serial/JTAG driver state).
 - [ ] MicroLink logs `DISCO PONG for <peer> from an address we did not ping, ignoring` in bursts every ~60 s for one peer (an OPNsense router on the same LAN). Harmless but noisy; candidate for a log-level patch upstream.
 - [ ] 24 h soak: no reboots, heap minimum (`status`) stable.
+
+## Phase 4: live settings, MicroLink patches P1–P3, forwarding guard
+
+Changes are made with `set` on the console and must apply without a reboot.
+
+Live apply
+- [x] `device.led` off/on: `Saved and applied: device`, the LED follows at once.
+- [x] `tailscale.derp_region` 4: MicroLink restarts (~0.3 s teardown), logs `Preferred DERP region from config: 4`, `status` shows `DERP region 4, relay connected`; `null` restores region 9.
+- [x] `tailscale.ctrl_transport` `"tls"` against Tailscale: connects to `controlplane.tailscale.com:443`, certificate verified (`TLS established ...`, ~2.3 s handshake), reaches `connected`; `"auto"` goes back to port 80. Cost: free internal heap 96 KB → 66 KB while TLS is up, back to 96 KB after.
+- [x] `routing.exit_node` false: restarts advertising only the subnet; `status` shows the tailnet IPv6 address as `assigned, unused`; true again restores `...,0.0.0.0/0` and the IPv6 address in use.
+- [x] Two Tailscale changes 2 s apart (second while the first was still connecting): clean teardown and restart.
+- [x] `wifi.country` "US" + `tx_power_dbm` 15: `set country: cc=US`, WiFi reconnects in ~6 s, MicroLink **rebinds** (no restart) and is connected again; `null` restores `01`.
+- [ ] Hostname change: the tailnet shows the new name after the restart; the router shows it after the next DHCP renewal.
+- [ ] Custom control server (Headscale): `ctrl_host` + `ctrl_noise_key` joins it over TLS (auto); switching back to Tailscale clears the peer cache (`peer cache cleared`).
+
+Forwarding guard
+- [x] Normal traffic is not caught: `Forwarding guard: 0 packets dropped` after boot and the tests above.
+- [ ] Subnet route and exit node still work from an off-LAN client (phone on cellular) with the guard in place.
+- [ ] A LAN host that routes a tailnet address via the device is dropped: on a Mac on the LAN, `sudo route -n add -host <tailnet peer IP> <device LAN IP>`, `ping` it: no replies, `status` counts drops, the log shows `Dropped a packet from <LAN host> to <peer>`; then `sudo route -n delete -host <tailnet peer IP>`.

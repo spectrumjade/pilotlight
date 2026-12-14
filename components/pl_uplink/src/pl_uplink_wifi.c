@@ -23,6 +23,7 @@
 #include "freertos/task.h"
 #include "lwip/inet.h"
 #include "pl_backoff.h"
+#include "pl_fwd_guard.h"
 #include "pl_uplink.h"
 
 static const char *TAG = "pl_wifi";
@@ -256,6 +257,16 @@ static void copy_settings(const pl_settings_t *s) {
     xSemaphoreGive(s_wifi.mux);
 }
 
+/* Country (channel plan) and TX power cap. Driver must be started. */
+static void apply_radio(const pl_settings_t *s) {
+    esp_err_t err = esp_wifi_set_country_code(s->wifi.country, true);
+    if (err != ESP_OK) ESP_LOGW(TAG, "Country %s: %s", s->wifi.country, esp_err_to_name(err));
+    /* 0 = driver default (the maximum the country allows) */
+    int8_t q = s->wifi.tx_power_dbm ? (int8_t)(s->wifi.tx_power_dbm * 4) : 84;
+    err = esp_wifi_set_max_tx_power(q);
+    if (err != ESP_OK) ESP_LOGW(TAG, "TX power: %s", esp_err_to_name(err));
+}
+
 static esp_err_t wifi_start(pl_uplink_t *u, const pl_settings_t *s) {
     (void)u;
     if (s_wifi.started) return ESP_ERR_INVALID_STATE;
@@ -269,6 +280,8 @@ static esp_err_t wifi_start(pl_uplink_t *u, const pl_settings_t *s) {
     s_wifi.netif = esp_netif_create_default_wifi_sta();
     if (!s_wifi.netif) return ESP_FAIL;
     esp_netif_set_hostname(s_wifi.netif, s->device.hostname);   /* DHCP option 12 */
+    esp_err_t gerr = pl_fwd_guard_watch(s_wifi.netif);
+    if (gerr != ESP_OK) ESP_LOGE(TAG, "Forwarding guard: %s", esp_err_to_name(gerr));
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     /* Never read or write the driver's own NVS copy (which may hold another
@@ -283,12 +296,10 @@ static esp_err_t wifi_start(pl_uplink_t *u, const pl_settings_t *s) {
 
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    err = esp_wifi_set_country_code(s->wifi.country, true);
-    if (err != ESP_OK) ESP_LOGW(TAG, "Country %s: %s", s->wifi.country, esp_err_to_name(err));
     ESP_ERROR_CHECK(esp_wifi_start());
     /* Always powered: no modem sleep, which adds up to a DTIM of latency. */
     esp_wifi_set_ps(WIFI_PS_NONE);
-    if (s->wifi.tx_power_dbm) esp_wifi_set_max_tx_power((int8_t)(s->wifi.tx_power_dbm * 4));
+    apply_radio(s);
 
     if (xTaskCreate(wifi_task, "pl_wifi", TASK_STACK, NULL, 5, NULL) != pdPASS) return ESP_ERR_NO_MEM;
     s_wifi.started = true;
@@ -348,12 +359,18 @@ static void wifi_set_event_cb(pl_uplink_t *u, pl_uplink_cb_t cb, void *arg) {
     s_wifi.cb_arg = arg;
 }
 
-/* New network list (runtime settings change): reconnect from the top. */
+/* Runtime settings change: new networks/radio settings, reconnect from the top. */
 void pl_uplink_wifi_reconfigure(const pl_settings_t *s) {
     if (!s_wifi.started) return;
     copy_settings(s);
-    esp_netif_set_hostname(s_wifi.netif, s->device.hostname);
+    apply_radio(s);
+    ESP_LOGI(TAG, "WiFi settings changed: reconnecting");
     xEventGroupSetBits(s_wifi.ev, BIT_RECONFIG);
+}
+
+/* Hostname change: used from the next DHCP exchange on; no reconnect. */
+void pl_uplink_wifi_set_hostname(const char *hostname) {
+    if (s_wifi.netif) esp_netif_set_hostname(s_wifi.netif, hostname);
 }
 
 pl_uplink_t *pl_uplink_wifi_get(void) {

@@ -12,6 +12,7 @@
 
 #include <stdbool.h>
 #include "esp_err.h"
+#include "esp_event.h"
 #include "cJSON.h"
 #include "pl_errors.h"
 #include "pl_settings_schema.h"
@@ -19,6 +20,14 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Posted on the default event loop after new settings became current.
+ * Data: pl_settings_changed_t. Handlers apply their part (DESIGN 7.1). */
+ESP_EVENT_DECLARE_BASE(PL_SETTINGS_EVENT);
+enum { PL_SETTINGS_EVT_CHANGED = 0 };
+typedef struct {
+    unsigned changes;   /* PL_CHANGE_* bits (pl_settings_diff) */
+} pl_settings_changed_t;
 
 typedef enum {
     PL_SETTINGS_SRC_DEFAULTS = 0,   /* nothing stored (or storage unusable) */
@@ -43,11 +52,12 @@ const pl_settings_t *pl_settings_defaults_get(void);
 /* True once at least one WiFi network is configured. */
 bool pl_settings_is_provisioned(void);
 
-/* Apply an RFC 7396 merge-patch: validate, store, make current. *changed is
- * set if the result differs from before (nothing is written otherwise).
- * ESP_ERR_INVALID_ARG with errs filled when validation fails; another error
- * if NVS can't be written (settings unchanged). */
-esp_err_t pl_settings_patch(const cJSON *patch, pl_errors_t *errs, bool *changed);
+/* Apply an RFC 7396 merge-patch: validate, store, make current, and post
+ * PL_SETTINGS_EVT_CHANGED. *changes gets the PL_CHANGE_* bits (0: nothing
+ * differed, nothing was written). ESP_ERR_INVALID_ARG with errs filled when
+ * validation fails; another error if NVS can't be written (settings
+ * unchanged). */
+esp_err_t pl_settings_patch(const cJSON *patch, pl_errors_t *errs, unsigned *changes);
 
 /* Store already-validated settings and make them current. */
 esp_err_t pl_settings_set(const pl_settings_t *s);

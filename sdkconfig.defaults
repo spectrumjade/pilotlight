@@ -80,6 +80,9 @@ CONFIG_ML_MAX_PEERS=64
 # Pilot Light has its own settings and web server; keep MicroLink's off
 # CONFIG_ML_ENABLE_CONFIG_HTTPD is not set
 CONFIG_ML_PRIORITY_PEER_IP=""
+# Control-plane TLS compiled in (+~1.2 KB) so tailscale.ctrl_transport can
+# pick it at runtime (fork patch P2); the default stays plain port 80.
+CONFIG_ML_CTRL_TLS_SUPPORT=y
 
 # app_main runs the whole init sequence (NVS, settings, netif, WiFi):
 # the 3.5 KB default overflowed on hardware.

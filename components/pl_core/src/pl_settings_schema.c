@@ -797,3 +797,46 @@ bool pl_settings_equal(const pl_settings_t *a, const pl_settings_t *b) {
     cJSON_Delete(jb);
     return eq;
 }
+
+/* True if the item at path (dot-separated) differs between two documents. */
+static bool json_path_differs(const cJSON *a, const cJSON *b, const char *path) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%s", path);
+    char *save = NULL;
+    for (char *k = strtok_r(buf, ".", &save); k; k = strtok_r(NULL, ".", &save)) {
+        a = a ? cJSON_GetObjectItemCaseSensitive(a, k) : NULL;
+        b = b ? cJSON_GetObjectItemCaseSensitive(b, k) : NULL;
+    }
+    if (!a || !b) return a != b;
+    return !cJSON_Compare(a, b, true);
+}
+
+unsigned pl_settings_diff(const pl_settings_t *a, const pl_settings_t *b) {
+    static const struct { const char *path; unsigned bits; } map[] = {
+        { "device.hostname",          PL_CHANGE_TS | PL_CHANGE_HOSTNAME },
+        { "device.led",               PL_CHANGE_LIVE },
+        { "device.log_level",         PL_CHANGE_LIVE },
+        { "wifi",                     PL_CHANGE_UPLINK },
+        { "tailscale",                PL_CHANGE_TS },
+        { "tailscale.ctrl_host",      PL_CHANGE_TS_CTRL },
+        { "tailscale.ctrl_noise_key", PL_CHANGE_TS_CTRL },
+        { "routing",                  PL_CHANGE_TS },
+        { "web",                      PL_CHANGE_WEB },
+        { "recovery",                 PL_CHANGE_LIVE },
+        { "ota",                      PL_CHANGE_LIVE },
+    };
+    cJSON *ja = pl_settings_to_json(a, true), *jb = pl_settings_to_json(b, true);
+    unsigned bits = 0;
+    if (!ja || !jb) {
+        /* Out of memory: claim everything changed, the safe answer. */
+        bits = PL_CHANGE_LIVE | PL_CHANGE_TS | PL_CHANGE_TS_CTRL | PL_CHANGE_UPLINK |
+               PL_CHANGE_HOSTNAME | PL_CHANGE_WEB;
+    } else {
+        for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
+            if (json_path_differs(ja, jb, map[i].path)) bits |= map[i].bits;
+        }
+    }
+    cJSON_Delete(ja);
+    cJSON_Delete(jb);
+    return bits;
+}

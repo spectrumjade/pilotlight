@@ -6,8 +6,9 @@ someone's network (a relative's home, a small office) and reach that network rem
 tailnet. The Tailscale stack is [MicroLink](https://github.com/CamM2325/microlink).
 
 **Status: early development.** The design is in [docs/DESIGN.md](docs/DESIGN.md). The web UI
-doesn't exist yet: for now a device is set up over its USB serial console (below), and settings
-changes take effect after a reboot.
+doesn't exist yet: for now a device is set up over its USB serial console (below). Settings
+changes apply at once (WiFi reconnects, Tailscale restarts); there is no automatic undo for a
+bad change yet, so keep the USB cable handy.
 
 ## Building
 
@@ -39,10 +40,9 @@ terminal). Type `help` for the commands. Settings are JSON, changed with merge-p
 
 ```text
 > set {"wifi":{"networks":[{"ssid":"HomeWiFi","password":"..."}]}}
-Saved. Type "reboot" to apply.
+Saved and applied: WiFi (reconnecting)
 > set {"tailscale":{"auth_key":"tskey-auth-..."}}
 > set {"routing":{"subnet_routes":["192.168.1.0/24"],"exit_node":true}}
-> reboot
 > status
 ```
 

@@ -344,6 +344,40 @@ static void test_equal(void) {
     PL_CHECK(!pl_settings_equal(&a, &b));
 }
 
+static void test_diff(void) {
+    pl_settings_t a = D, b;
+    pl_errors_t e;
+    PL_CHECK_EQ_U(pl_settings_diff(&a, &a), 0);
+#define DIFF(patchtext, want)                                   \
+    do {                                                        \
+        PL_CHECK(patch(&a, patchtext, &b, &e));                 \
+        PL_CHECK_EQ_U(pl_settings_diff(&a, &b), (want));        \
+    } while (0)
+    DIFF("{\"device\":{\"led\":false}}", PL_CHANGE_LIVE);
+    DIFF("{\"device\":{\"log_level\":\"debug\"}}", PL_CHANGE_LIVE);
+    DIFF("{\"device\":{\"hostname\":\"other\"}}", PL_CHANGE_TS | PL_CHANGE_HOSTNAME);
+    DIFF("{\"wifi\":{\"networks\":[{\"ssid\":\"A\"}]}}", PL_CHANGE_UPLINK);
+    DIFF("{\"wifi\":{\"country\":\"US\"}}", PL_CHANGE_UPLINK);
+    DIFF("{\"tailscale\":{\"auth_key\":\"tskey-x\"}}", PL_CHANGE_TS);
+    DIFF("{\"tailscale\":{\"derp_region\":4}}", PL_CHANGE_TS);
+    DIFF("{\"routing\":{\"exit_node\":true}}", PL_CHANGE_TS);
+    DIFF("{\"routing\":{\"subnet_routes\":[\"10.0.0.0/8\"]}}", PL_CHANGE_TS);
+    DIFF("{\"tailscale\":{\"ctrl_host\":\"hs.example.com\",\"ctrl_noise_key\":"
+         "\"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\"}}",
+         PL_CHANGE_TS | PL_CHANGE_TS_CTRL);
+    DIFF("{\"web\":{\"lan\":false}}", PL_CHANGE_WEB);
+    DIFF("{\"recovery\":{\"healthy_after_s\":120}}", PL_CHANGE_LIVE);
+    DIFF("{\"ota\":{\"confirm_timeout_s\":600}}", PL_CHANGE_LIVE);
+    DIFF("{\"device\":{\"led\":false},\"wifi\":{\"country\":\"US\"},\"routing\":{\"exit_node\":true}}",
+         PL_CHANGE_LIVE | PL_CHANGE_UPLINK | PL_CHANGE_TS);
+    /* a secret-only change is still a change */
+    PL_CHECK(patch(&a, "{\"wifi\":{\"networks\":[{\"ssid\":\"A\",\"password\":\"password1\"}]}}", &b, &e));
+    pl_settings_t c;
+    PL_CHECK(patch(&b, "{\"wifi\":{\"networks\":[{\"ssid\":\"A\",\"password\":\"password2\"}]}}", &c, &e));
+    PL_CHECK_EQ_U(pl_settings_diff(&b, &c), PL_CHANGE_UPLINK);
+#undef DIFF
+}
+
 int main(void) {
     pl_settings_defaults(&D, "pilotlight-a1b2c3");
     PL_TEST_RUN(test_defaults);
@@ -358,5 +392,6 @@ int main(void) {
     PL_TEST_RUN(test_import);
     PL_TEST_RUN(test_stored_documents_are_lenient);
     PL_TEST_RUN(test_equal);
+    PL_TEST_RUN(test_diff);
     PL_TEST_DONE();
 }

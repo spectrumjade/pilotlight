@@ -65,7 +65,7 @@ Things the brief didn't mention, which shape the design:
 10. **Forwarding is open in both directions at the IP layer.** With `LWIP_IP_FORWARD` on, a LAN
     host (or a rescue-AP client) that points a route at the device could inject packets into the
     tunnel with a non-tailnet source address. The peers' own ACLs drop most of this, but we add a
-    defense-in-depth `LWIP_HOOK_IP4_CANFORWARD` (§3.4).
+    defense-in-depth input guard (`LWIP_HOOK_IP4_INPUT`, §3.4).
 
 ---
 
@@ -208,7 +208,8 @@ The UI offers "Add my LAN" (the current uplink's IPv4 network and any global IPv
 ### 3.2 Build-time network config (sdkconfig.defaults)
 `ML_SUBNET_ROUTER=y`, `ML_ROUTER_IPV6=y`, `LWIP_HOOK_IP6_INPUT_DEFAULT=y`, `ML_MAX_PEERS=64`,
 `ML_ADVERTISE_ROUTES=""`, `ML_ENABLE_CONFIG_HTTPD=n`, `ML_OTA_ROLLBACK=n`,
-`BOOTLOADER_APP_ROLLBACK_ENABLE=y`, `ML_CTRL_TLS=y` (compiled in; chosen at runtime once P2 lands),
+`BOOTLOADER_APP_ROLLBACK_ENABLE=y`, `ML_CTRL_TLS_SUPPORT=y` (P2: TLS compiled in, chosen at runtime;
+the build default stays plain port 80),
 `LWIP_IPV6=y`, `LWIP_IPV6_AUTOCONFIG=y`, and the PSRAM, lwIP and mbedTLS settings from MicroLink's
 `basic_connect` example. No credentials anywhere.
 
@@ -220,22 +221,33 @@ The UI offers "Add my LAN" (the current uplink's IPv4 network and any global IPv
 | max peers 1–64 | `max_peers` | no |
 | priority peer (IPv4 literal) | `priority_peer_ip` | no |
 | control host, Noise key (64 hex) | `ctrl_host`, `ctrl_noise_pubkey` | no |
-| control transport `auto`/`tls`/`plain` | new `ctrl_tls` | **P2** |
+| control transport `auto`/`tls`/`plain` | new `ctrl_transport` | **P2** |
 | streaming map fetch | `streaming_map_fetch` | no |
 | preferred DERP region (0 = build default) | new `derp_region` | **P1** |
 | routes / exit node | `advertise_routes` | no |
 
-When `ctrl_host` changes, pl_ts also erases MicroLink's `ml_peers` cache namespace (MicroLink's
+`ctrl_transport = auto` means plain port 80 for Tailscale's own server (as its clients start) and
+TLS on 443 for a custom `ctrl_host`, since self-hosted servers usually sit behind HTTPS. TLS has a
+cost: measured on the XIAO, the open TLS session holds about 30 KB of internal RAM for as long as
+the control connection is up (free internal heap 96 KB → 66 KB).
+
+When `ctrl_host` (or its Noise key) changes, pl_ts also erases MicroLink's `ml_peers` cache namespace (MicroLink's
 README says to erase NVS when moving between control servers). Node keys stay; the device
 re-registers with the auth key.
 
 ### 3.4 Interface hygiene
-- **IPv4 forwarding guard** (`LWIP_HOOK_IP4_CANFORWARD`, injected via
-  `ESP_IDF_LWIP_HOOK_FILENAME`): forward only packets whose input netif
-  (`ip_current_input_netif()`) is the WireGuard netif. NAPT replies arriving on the LAN are
-  addressed to the device itself and are de-NATed before forwarding, so they still pass. *To be
-  confirmed on hardware.* (IDF 5.5.6 has no Kconfig choice for this hook, but its
-  `lwip_default_hooks.h` includes `ESP_IDF_LWIP_HOOK_FILENAME` for exactly this purpose.)
+- **IPv4 forwarding guard** (`pl_uplink/src/pl_fwd_guard.c`, `LWIP_HOOK_IP4_INPUT` injected into
+  the lwip component via `ESP_IDF_LWIP_HOOK_FILENAME`). On the interfaces we own on the LAN side
+  (WiFi STA now; the rescue SoftAP and Ethernet register too), an IPv4 packet is accepted only if
+  it is addressed to that interface: its own address, a broadcast or a multicast group (or the
+  interface has no address yet, for DHCP). Anything else is an attempt to route through the
+  device, including to its tailnet address, and is dropped and counted (`status`). The WireGuard
+  netif isn't registered and isn't checked.
+  *Changed in phase 4:* the original plan, `LWIP_HOOK_IP4_CANFORWARD` allowing only input from
+  the WireGuard netif, would have broken all routed traffic: lwIP's NAPT (`ip_napt_recv`)
+  rewrites a reply's destination in `ip4_input` and the reply is then forwarded with the LAN as
+  its input netif. Checking the destination before NAPT separates the two cleanly: replies are
+  addressed to the device, injected packets are not.
 - IPv6 has no "can forward" hook. Translated NAT66 replies and LAN-originated packets toward
   the tunnel look the same after translation. This is accepted as a residual risk: peers' ACLs
   drop unsolicited non-tailnet sources. An upstream improvement is noted under §9 (optional).
@@ -642,9 +654,9 @@ note and host test where it touches pure code.
 
 | # | Patch | Size | Needed for |
 |---|---|---|---|
-| **P1** | `microlink_config_t.derp_region` (uint16, 0 = `CONFIG_ML_DERP_REGION`): resolved once in init into `ml->derp_region`, replacing the four `ML_DERP_REGION` uses (`ml_coord.c` ×2, `ml_stun.c`, `ml_derp.c`) | ~20 lines | runtime DERP region (required by the brief) |
-| **P2** | Runtime control transport: `microlink_config_t.ctrl_tls` (`ML_CTRL_TLS_DEFAULT`/`_ON`/`_OFF`). The TLS code is compiled in when `CONFIG_ML_CTRL_TLS=y`, which also sets the default; the 5 `#ifdef CONFIG_ML_CTRL_TLS` call sites in `ml_coord.c` become a runtime check. `_ON` without the TLS code compiled in → `microlink_init` fails | ~40 lines | Headscale behind HTTPS at runtime (approved: D3) |
-| **P3** | Getters `microlink_get_vpn_ip6(ml, uint8_t out[16]) → bool` and `microlink_get_derp_status(ml, uint16_t *home_region, bool *connected)` | ~25 lines | status page; tailnet IPv6 interface check |
+| **P1** ✅ `a5bf1b3` | `microlink_config_t.derp_region` (uint16, 0 = `CONFIG_ML_DERP_REGION`): resolved once in init into `ml->derp_region`, replacing the four `ML_DERP_REGION` uses (`ml_coord.c` ×2, `ml_stun.c`, `ml_derp.c`) | ~20 lines | runtime DERP region (required by the brief) |
+| **P2** ✅ `c5888d3` | Runtime control transport: `microlink_config_t.ctrl_transport` (`ML_CTRL_TRANSPORT_DEFAULT`/`_TLS`/`_PLAIN`). New `CONFIG_ML_CTRL_TLS_SUPPORT` compiles the TLS code in without making it the default (`CONFIG_ML_CTRL_TLS` selects it and still sets the default); the 5 `#ifdef CONFIG_ML_CTRL_TLS` call sites in `ml_coord.c` became a runtime check, with inline stubs when the support is not compiled in. `_TLS` without the support → `microlink_init` fails | ~95 lines | Headscale behind HTTPS at runtime (approved: D3) |
+| **P3** ✅ `b655bb8` | Getters `microlink_get_vpn_ip6(ml, uint8_t out[16], bool *in_use) → bool` and `microlink_get_derp_status(ml, uint16_t *home_region, bool *connected)` | ~25 lines | status page; tailnet IPv6 interface check |
 | P4 (optional, later) | `rebind` also recreates `disco_sock6` | small | only if the hardware tests show the IPv6 DISCO socket going stale after a network change |
 
 Not patched (on purpose): OTA confirm (disabled via Kconfig, our own logic instead); max peers,
@@ -707,5 +719,6 @@ verified by build or host tests only.
 - **D6. ESP-IDF:** v5.5.6.
 - **D7. Workflow:** one commit per phase, directly on `main`.
 - **D8. Serial console** (phase 3, §8.2a): added so the firmware is usable before the web UI.
-  Settings changes made there take effect after a reboot until the runtime-apply path of §7.1
-  exists. Every log level is compiled in (+~46 KB) so `device.log_level` can raise it at runtime.
+  Since phase 4, changes apply at once by class (§7.1: live in place, WiFi reconnect, MicroLink
+  reinit), but without auto-revert until phase 7: a bad WiFi or Tailscale change stays until it
+  is fixed over the console. Every log level is compiled in (+~46 KB) so `device.log_level` can raise it at runtime.

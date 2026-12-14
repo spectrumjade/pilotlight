@@ -147,6 +147,15 @@ bool pl_settings_import(const pl_settings_t *cur, const pl_settings_t *defaults,
 /* Same content (field by field, ignoring unused buffer space). */
 bool pl_settings_equal(const pl_settings_t *a, const pl_settings_t *b);
 
+/* What a change from a to b needs (docs/DESIGN.md 7.1). Bits: */
+#define PL_CHANGE_LIVE      (1u << 0)   /* device.led/log_level, recovery.*, ota.*: apply in place */
+#define PL_CHANGE_TS        (1u << 1)   /* tailscale.*, routing.*, device.hostname: MicroLink reinit */
+#define PL_CHANGE_TS_CTRL   (1u << 2)   /* control server (host or key) changed: also drop its peer cache */
+#define PL_CHANGE_UPLINK    (1u << 3)   /* wifi.*: reconnect the uplink */
+#define PL_CHANGE_HOSTNAME  (1u << 4)   /* device.hostname (also part of PL_CHANGE_TS) */
+#define PL_CHANGE_WEB       (1u << 5)   /* web.*: confirm-required */
+unsigned pl_settings_diff(const pl_settings_t *a, const pl_settings_t *b);
+
 /* Name <-> value helpers for the enums (NULL / -1 if unknown). */
 const char *pl_log_level_name(uint8_t level);
 const char *pl_ctrl_transport_name(uint8_t t);
