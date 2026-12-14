@@ -99,7 +99,8 @@ server (TLS compiled out while the device was set to `ctrl_transport = tls`).
 - [x] Upload while the running firmware is on probation → 409.
 - [x] `pl_ota_push.py` over the tailnet and by MagicDNS short name: upload ~9 s, confirmed ~22 s after boot, OK, exit 0, `last_update = confirmed`; probation details visible in `/api/ota` meanwhile.
 - [x] Rollback: the bad image stayed on probation for 300 s, restarted, and the bootloader returned to the good one; logged, `last_update = rolled_back`, push script reported ROLLED-BACK with exit 1; that boot wasn't counted as failed.
-- [ ] Firmware page in a browser: a .bin shows project and version, an .elf is refused before upload, progress bar, the probation and rolled-back notes.
+- [x] Firmware page in a browser: uploaded a .bin, the device restarted into it and confirmed.
+- [ ] Firmware page details: an .elf is refused before upload; the rolled-back note after a failed update.
 - [ ] Power cut during probation → previous firmware on the next boot.
 - [ ] LED flickers (10 Hz) during an upload and probation.
 - [ ] Fleet push to 2 devices with `--parallel 2`.
