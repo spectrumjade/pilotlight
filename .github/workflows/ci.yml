@@ -43,6 +43,10 @@ jobs:
           persist-credentials: false
           submodules: recursive
           fetch-depth: 0   # git describe gives the firmware version
+      - name: Runner resources
+        shell: bash
+        run: |
+          nproc; free -m || true; df -h / /tmp "$GITHUB_WORKSPACE" || true; ulimit -a || true
       - name: Build (includes the 85%-of-slot size check)
         shell: bash
         run: |
@@ -50,6 +54,13 @@ jobs:
           . "$IDF_PATH/export.sh" >/dev/null
           idf.py set-target esp32s3
           idf.py build
+      - name: Show build logs on failure
+        if: failure()
+        shell: bash
+        run: |
+          free -m || true; df -h / /tmp || true
+          dmesg 2>/dev/null | tail -20 || true
+          for f in build/log/idf_py_stderr_output_* ; do echo "=== $f"; tail -n 80 "$f"; done
       - name: Size report
         if: success()
         shell: bash
