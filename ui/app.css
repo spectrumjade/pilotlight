@@ -114,6 +114,7 @@ button:disabled { opacity: .55; cursor: default; }
 :focus-visible { outline: 2px solid var(--flame); outline-offset: 2px; }
 .actions { display: flex; gap: .6rem; align-items: center; margin-top: 1.25rem; }
 .saved { color: var(--flame); }
+progress { width: 100%; max-width: 38rem; height: .6rem; accent-color: var(--flame); }
 
 /* WiFi network list */
 .net { border: 1px solid var(--line); border-radius: var(--r); padding: .75rem .9rem; margin-bottom: .6rem; background: var(--panel); }

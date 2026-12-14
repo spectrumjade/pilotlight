@@ -114,3 +114,29 @@ UI
 Resources
 - [x] Stack headroom after the API test runs: httpd 5.4 KB of 8 KB, lwIP thread 2.3 KB (raised to 4 KB stack), others unchanged.
 - [x] Firmware image 1.17 MB (67 % of a slot free).
+
+## Phase 6: OTA and strict confirm
+
+Tested on the board with test images built from this tree (`PROJECT_VER=ota-good-1`, and
+`ota-bad-1` with `ML_CTRL_TLS_SUPPORT` compiled out while the device was set to
+`tailscale.ctrl_transport = tls`, so it could not reach the control server).
+
+Upload refusals (each leaves the device running and healthy)
+- [x] bootloader.bin → 422 "not an ESP-IDF app image"; a text file → 422 "not an ESP32 firmware image"; both refused after 288 bytes, before any flash write.
+- [x] `Content-Type: application/json` → 403.
+- [x] An image renamed to another project → 422 naming it; with `?force=1` it is written, then refused by `esp_ota_end` (the rename broke its hash, as expected).
+- [x] A truncated image → 422 "failed verification".
+- [x] Content-Length larger than the slot → 413 at once.
+- [x] A client that stalls mid-upload: abandoned after the receive timeouts, `uploading` back to false, web server answers again. (httpd serves one request at a time, so the UI waits meanwhile; the stall limit is now 20 s.)
+- [x] Upload while the running image is on probation → 409.
+
+Round trips
+- [x] `pl_ota_push.py` over the tailnet (100.110.85.8): 54ea4ac → ota-good-1, upload 9 s, confirmed 22 s after boot, script reports OK, exit 0. `last_update = confirmed`.
+- [x] During probation `/api/ota` shows `pending_verify`, `confirm_left_s`, `confirm_waiting_for`, and the other slot's version.
+- [x] Rollback: ota-bad-1 (can't reach the control server) stayed on probation for 300 s, restarted, and the bootloader returned to ota-good-1. On that boot: "Firmware ota-bad-1 didn't pass its checks and was rolled back", `last_update = rolled_back`, the other slot shows ota-bad-1, and `pl_ota_push.py` reported ROLLED-BACK with exit status 1.
+- [x] `pl_ota_push.py` by MagicDNS short name (`pilotlight-a03ba8`): OK, confirmed 22 s after boot. No httpd warnings during probation (the loopback health check reads the whole response).
+- [x] Stack headroom after an upload that ran `esp_ota_end` verification: httpd 4.5 KB of 8 KB.
+- [ ] Firmware page in a browser: choose a .bin (shows project and version), an .elf is refused before upload, progress bar, the probation note on Status/Firmware, the rolled-back note.
+- [ ] Power cut during probation → previous firmware on the next boot (bootloader behaviour, not yet exercised).
+- [ ] LED double-blinks during an upload.
+- [ ] A 2-device fleet push with `--parallel 2`.

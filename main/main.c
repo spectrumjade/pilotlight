@@ -24,6 +24,7 @@
 #include "pl_board.h"
 #include "pl_console.h"
 #include "pl_diag.h"
+#include "pl_ota.h"
 #include "pl_settings.h"
 #include "pl_ts.h"
 #include "pl_uplink.h"
@@ -93,7 +94,8 @@ static void on_settings_changed(void *arg, esp_event_base_t base, int32_t id, vo
 }
 
 /* LED: solid while Tailscale is connected, slow blink while connecting,
- * fast blink with no uplink, off if the user turned it off. The BOOT
+ * fast blink with no uplink, double blink while a firmware upload runs
+ * (even if the user turned the LED off), else off if turned off. The BOOT
  * button is only reported for now (phase 7 gives it actions). */
 static void status_loop(void) {
     bool was_pressed = false;
@@ -101,7 +103,9 @@ static void status_loop(void) {
         pl_ts_status_t ts;
         pl_ts_get_status(&ts);
         bool on;
-        if (!s_led_enabled) {
+        if (pl_ota_busy()) {
+            on = (tick % 10) < 1 || ((tick % 10) >= 2 && (tick % 10) < 3);   /* double blink: updating */
+        } else if (!s_led_enabled) {
             on = false;
         } else if (ts.running && ts.state == ML_STATE_CONNECTED) {
             on = true;
@@ -138,6 +142,7 @@ void app_main(void) {
     esp_log_level_set("*", (esp_log_level_t)s->device.log_level);
     ESP_LOGI(TAG, "Hostname: %s", s->device.hostname);
 
+    pl_ota_init();
     err = pl_web_auth_init(nvs_ok);
     if (err != ESP_OK) ESP_LOGE(TAG, "Admin password setup failed: %s", esp_err_to_name(err));
 
@@ -160,6 +165,8 @@ void app_main(void) {
     if (err != ESP_OK) ESP_LOGE(TAG, "Uplink failed to start: %s", esp_err_to_name(err));
     err = pl_web_start();
     if (err != ESP_OK) ESP_LOGE(TAG, "Web server failed to start: %s", esp_err_to_name(err));
+    err = pl_ota_confirm_start();
+    if (err != ESP_OK) ESP_LOGE(TAG, "Firmware confirm watcher failed to start: %s", esp_err_to_name(err));
 
     s_led_enabled = s->device.led;
     memset(s, 0, sizeof(*s));   /* holds secrets */

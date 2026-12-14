@@ -253,6 +253,10 @@ function Status({ status, error }) {
     ${ts.login_url && html`<p class="note warn">
       This device is not in a tailnet yet. <a href=${ts.login_url} target="_blank" rel="noopener noreferrer">Open the Tailscale login page</a>
       and approve it; the page shows here until that's done.</p>`}
+    ${fw.pending_verify && html`<p class="note warn">New firmware ${fw.version} is on probation for another
+      ${fw.confirm_left_s} s (waiting for: ${fw.confirm_waiting_for || '…'}). See <a href="#/firmware">Firmware</a>.</p>`}
+    ${fw.last_update && fw.last_update.result === 'rolled_back' && html`<p class="note bad">Firmware
+      ${fw.last_update.version} was rolled back. See <a href="#/firmware">Firmware</a>.</p>`}
     ${error && html`<p class="note warn">${error}</p>`}
 
     <h2>Tailscale</h2>
@@ -771,16 +775,92 @@ function CoredumpPage() {
 
 // ---------------------------------------------------------------- firmware, system
 
+// POST the image with upload progress (fetch can't report it).
+function uploadFirmware(file, force, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', `/api/ota${force ? '?force=1' : ''}`);
+    x.setRequestHeader('X-PilotLight', '1');
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    x.setRequestHeader('Authorization', `Bearer ${sessionStorage.getItem(TOKEN)}`);
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    x.onload = () => {
+      let data = null;
+      try { data = JSON.parse(x.responseText); } catch (e) { /* not JSON */ }
+      if (x.status === 200) resolve(data);
+      else reject(new ApiError(x.status, (data && data.error) || `Upload failed (${x.status})`, data));
+    };
+    x.onerror = () => reject(new ApiError(0, 'The upload was cut off. Check the connection and try again.'));
+    x.send(file);
+  });
+}
+
+// version and project from the image's app description, read in the browser
+async function readImage(file) {
+  const b = new Uint8Array(await file.slice(0, 288).arrayBuffer());
+  if (b.length < 288 || b[0] !== 0xe9) return null;
+  const dv = new DataView(b.buffer);
+  if (dv.getUint32(32, true) !== 0xabcd5432) return null;
+  const text = (off) => new TextDecoder().decode(b.slice(32 + off, 32 + off + 32)).replace(/\0.*$/s, '');
+  return { version: text(16), project: text(48) };
+}
+
 function FirmwarePage({ status }) {
+  const [file, setFile] = useState(null);
+  const [img, setImg] = useState(null);
+  const [force, setForce] = useState(false);
+  const [progress, setProgress] = useState(null);
+  const [msg, setMsg] = useState(null);
   const fw = status && status.firmware;
   if (!fw) return html`<h1>Firmware</h1><${Loading}/>`;
+
+  const pick = async (e) => {
+    const f = e.target.files[0];
+    setMsg(null);
+    setFile(f || null);
+    setImg(f ? await readImage(f) : null);
+  };
+  const upload = async () => {
+    setMsg(null);
+    setProgress(0);
+    try {
+      const r = await uploadFirmware(file, force, setProgress);
+      setMsg({ ok: `Firmware ${r.version} installed. The device is restarting into it; log in again in about 30 seconds. It then has to reconnect to Tailscale before it's kept.` });
+      setFile(null);
+    } catch (err) {
+      setMsg({ err: err.message });
+    }
+    setProgress(null);
+  };
+  const lu = fw.last_update;
+  const notPilot = img && img.project !== 'pilotlight';
   return html`<h1>Firmware</h1>
+    ${fw.pending_verify && html`<p class="note warn">This firmware is on probation: it's kept once it has been
+      connected for a short while, otherwise the device goes back to ${fw.other_slot_version || 'the previous firmware'}
+      in ${fw.confirm_left_s} s. Waiting for: ${fw.confirm_waiting_for || '…'}.</p>`}
+    ${lu && lu.result === 'rolled_back' && html`<p class="note bad"><strong>Firmware ${lu.version} was rolled back.</strong>
+      It didn't reconnect in time after the update, so the device returned to ${fw.version}. Diagnostics > Logs may show why.</p>`}
     <div class="panel"><dl class="facts">
-      <dt>Running</dt><dd>${fw.version} <span class="muted">(slot ${fw.running_slot}${fw.pending_verify ? ', not yet confirmed' : ''})</span></dd>
-      <dt>Built</dt><dd>${fw.build_date} with ESP-IDF ${fw.idf}</dd>
-      <dt>Other slot</dt><dd>${fw.other_slot_version || html`<span class="muted">empty</span>`}</dd>
+      <dt>Running</dt><dd>${fw.version} <span class="muted">(${fw.running_slot}${fw.pending_verify ? ', not yet confirmed' : ''})</span></dd>
+      <dt>Build</dt><dd>${fw.build_date}, ESP-IDF ${fw.idf} <span class="muted mono">${fw.elf_sha}</span></dd>
+      <dt>Other slot</dt><dd>${fw.other_slot_version || html`<span class="muted">empty</span>`} <span class="muted">(${fw.other_slot})</span></dd>
+      ${lu && html`<dt>Last update</dt><dd>${lu.version}: ${lu.result === 'confirmed' ? 'installed and confirmed' : 'rolled back'}</dd>`}
     </dl></div>
-    <p class="muted">Updating over the network comes in the next firmware version. Until then, flash over USB.</p>`;
+
+    <h2>Install an update</h2>
+    <p class="muted">Choose <code>pilotlight.bin</code> from a build. The device writes it to the other slot, restarts
+      into it, and keeps it only if it reconnects to Tailscale; otherwise it returns to the current firmware by itself.</p>
+    <div class="field"><input type="file" accept=".bin,application/octet-stream" onChange=${pick} disabled=${progress != null}/></div>
+    ${file && (img ? html`<p>${file.name}: ${img.project} ${img.version}, ${kb(file.size)}</p>`
+      : html`<p class="err">${file.name} is not a firmware image. Use the .bin file, not the .elf.</p>`)}
+    ${notPilot && html`<${Check} checked=${force} onChange=${setForce}>This image is not Pilot Light; install it anyway<//>`}
+    <div class="actions">
+      <button class="primary" disabled=${!img || (notPilot && !force) || progress != null || fw.pending_verify} onClick=${upload}>
+        ${progress != null ? `Uploading ${Math.round(progress * 100)}%` : 'Install'}</button>
+      ${fw.pending_verify && html`<span class="muted">Available once the running firmware is confirmed.</span>`}
+    </div>
+    ${progress != null && html`<progress max="1" value=${progress}></progress>`}
+    ${msg && html`<p class=${msg.err ? 'err' : 'saved'}>${msg.err || msg.ok}</p>`}`;
 }
 
 function SystemPage({ onLogout }) {

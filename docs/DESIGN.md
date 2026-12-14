@@ -435,7 +435,7 @@ so it is tiny and works on any phone's captive-portal browser.
 
 ### 5.5 As built (phase 5)
 
-- **Scope.** Everything above except: OTA endpoints (phase 6); `settings/confirm`, `/revert`,
+- **Scope.** Everything above except: OTA endpoints (added in phase 6, §6.2); `settings/confirm`, `/revert`,
   `/restore-reverted`, `rescue-ap` and `setup`, plus the pending-apply and ladder fields of
   `/api/status` (phase 7). Until phase 7, `web.*` changes apply to the next request with no
   confirm window, so turning off the interface you're on cuts you off (the UI says so; the
@@ -491,43 +491,62 @@ Note on NVS encryption: on the S3 it can also use the HMAC-eFuse scheme, which d
 `nvs_keys`. The partition is reserved so either scheme stays possible.
 
 ### 6.2 Upload
-`POST /api/ota` (octet-stream) streams to `esp_ota_get_next_update_partition()` with
-`OTA_WITH_SEQUENTIAL_WRITES`, then `esp_ota_end()` checks the image (chip ID, SHA-256, and the
-signature if secure boot is on). Before rebooting it also checks that `esp_app_desc_t` has
-`project_name == "pilotlight"` (so an image from a different project, e.g. a MicroLink example,
-is refused). A `?force=1` query skips that one check. Then `set_boot_partition`, respond, reboot.
-During an upload the LED shows "updating", recovery-ladder reboots are deferred until the upload
-ends or stalls for 60 s, and a second concurrent upload gets `409`.
+`POST /api/ota` (`application/octet-stream`, the image as the body; `X-PilotLight` and a session
+as for every API call) goes into `esp_ota_get_next_update_partition()`:
+1. Refused up front: a size outside 288 bytes…slot size (413), or a running image that is still
+   on probation (409: the other slot is its fallback, so it must not be overwritten).
+2. The first 288 bytes are checked before flash is touched (`pl_appimg`, host-tested): image
+   magic, chip ID = ESP32-S3, app description present, `project_name == "pilotlight"`
+   (`?force=1` skips only the project check). Anything else: 422 with a reason ("not an ESP32
+   firmware image (use the .bin, not the .elf)", "the image is "x", not Pilot Light …").
+3. `esp_ota_begin(part, size)` erases the image's range up front (block erases; sector-by-sector
+   erasing as data arrives made a 1.2 MB upload take ~17 s), then the body streams in 4 KB
+   pieces.
+4. `esp_ota_end()` verifies it (segment checksums, appended SHA-256; the signature too if secure
+   boot is ever on) → `set_boot_partition` → `pl_sys/ota_pend` = {version, ELF SHA-256} → 200
+   `{ok, version, restarting}` → restart 1 s later.
+
+A client that goes quiet for 20 s, or disconnects, abandons the upload (`esp_ota_abort`; the
+slot's old contents are already erased, which is fine: it was not the fallback). httpd serves one
+request at a time, so **uploads are serialized and the web UI waits while one runs** (about
+10 s for 1.2 MB over the tailnet); the 409 for a second upload is a guard rather than a path
+seen in practice. The LED double-blinks during an upload, even if the user turned the LED off.
+`GET /api/ota` (and `firmware` in `/api/status`) report the running slot and version, the ELF
+SHA-256 prefix, `pending_verify` with `confirm_left_s` and `confirm_waiting_for`, the other slot's
+version, upload progress, and `last_update` {result: confirmed | rolled_back, version}.
 
 ### 6.3 Strict confirm (replaces `ml_ota_confirm`)
-Built with `ML_OTA_ROLLBACK=n` and `BOOTLOADER_APP_ROLLBACK_ENABLE=y`. With rollback enabled, a
-new image boots in `PENDING_VERIFY`. pl_ota starts a timer (`ota.confirm_timeout_s`) and marks
-the app valid only when **all** of these hold at the same time:
-1. MicroLink is `CONNECTED`, and has been for at least 10 s;
-2. the web server is running, and a loopback `GET http://127.0.0.1/api/health` returns 200 (this
-   exercises lwIP, httpd and our handlers);
-3. settings loaded and validated (or the device is intentionally in provisioning mode with no
-   settings — see below);
-4. free internal heap is above 40 KB and no task-WDT event has occurred since boot.
+Built with `ML_OTA_ROLLBACK=n` and `BOOTLOADER_APP_ROLLBACK_ENABLE=y`, so a new image boots in
+`PENDING_VERIFY`. A watcher task (`pl_ota_ok`, started after the web server) checks once a second
+and marks the app valid only when all of these hold at the same moment:
+1. MicroLink is `CONNECTED` and has been for at least 10 s (on a device with no settings, which
+   can never connect: the web server has answered for 60 s in a row);
+2. a loopback `GET http://127.0.0.1/api/health` returns 200 (lwIP, httpd and our handlers work);
+3. free internal heap is above 40 KB.
 
-If the timer expires first, the device reboots. Because the image is still `PENDING_VERIFY`, the
-bootloader rolls back. That boot does **not** count toward the settings boot-failure counter
-(detected from `esp_ota_get_last_invalid_partition()` on the next boot) and is logged as
-"rolled back firmware X".
+"Settings valid" is implied: settings that fail to load leave the device unprovisioned, which is
+rule 1's other branch. A task-watchdog event panics and restarts, and any restart during probation
+rolls back (below), so "no WDT event" needs no separate check.
 
-Edge case: a device with **no settings** can never reach CONNECTED, so it can't confirm. Rule:
-if the running image is `PENDING_VERIFY` *and* the device has no settings, condition 1 is
-replaced by "web server healthy for 60 s". An unprovisioned device can't be remote anyway.
+If `ota.confirm_timeout_s` (default 300) passes first, it logs what it was still waiting for and
+restarts. **Any restart while the image is `PENDING_VERIFY`, including a crash or a power cut,
+makes the bootloader mark it invalid and boot the previous image.** On that boot `pl_ota_init()`
+finds `ota_pend` naming the image that is now `esp_ota_get_last_invalid_partition()` and logs
+"Firmware X didn't pass its checks and was rolled back", recording `last_update = rolled_back`.
+(Phase 7: that boot must not count toward the settings boot-failure counter.) An `ota_pend` that
+names neither the running nor the invalid image (e.g. the device was reflashed over USB) is
+dropped.
 
 ### 6.4 `tools/pl_ota_push.py`
-Python stdlib only. `pl_ota_push.py --image build/pilotlight.bin --password-env PL_PW host1 host2…`
-For each host: login → `GET /api/status` (record version and slot) → upload → wait for it to come
-back (poll `/api/health` up to `confirm_timeout + 60 s`) → login → check that the version equals
-the image's `app_desc` version and `pending_verify == false` → report OK, ROLLED-BACK or FAILED.
-Hosts run sequentially by default (`--parallel N` optional), and `--stop-on-failure` is the
-default for fleets.
-
----
+Python stdlib only. `PL_PW=… pl_ota_push.py --image build/pilotlight.bin host1 host2…`
+(`--password-env` names the variable; the password is never an argument). For each host: login →
+`/api/status` (version, ELF SHA-256, slot; skip if it already runs this image; refuse if its
+firmware is still on probation) → upload → poll status through the restart (logging in again)
+until the new image is confirmed (OK), the old image is back with `last_update = rolled_back`
+(ROLLED-BACK), or `--wait` (420 s) passes (FAILED). Images are compared by ELF SHA-256, not
+version, since two builds of one commit share a version. Hosts run one at a time, stopping at the
+first failure unless `--keep-going`; `--parallel N` updates N at once. Exit status 0 only if every
+host is OK. Hosts may be IPv4, IPv6 (bracketed or bare), or a name the device accepts (§5.2).
 
 ## 7. Recovery
 

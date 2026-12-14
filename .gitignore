@@ -27,3 +27,4 @@ coredump*
 .DS_Store
 .cache/
 compile_commands.json
+__pycache__/

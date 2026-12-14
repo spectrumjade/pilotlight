@@ -17,6 +17,7 @@
 #include "lwip/sockets.h"
 #include "pl_diag.h"
 #include "pl_fwd_guard.h"
+#include "pl_ota.h"
 #include "pl_settings.h"
 #include "pl_text.h"
 #include "pl_ts.h"
@@ -140,27 +141,50 @@ static esp_err_t h_logout(httpd_req_t *req) {
 
 /* ---- status ---- */
 
-static void add_firmware(cJSON *doc) {
-    cJSON *fw = cJSON_AddObjectToObject(doc, "firmware");
-    if (!fw) return;
+static cJSON *ota_json(void) {
+    pl_ota_info_t *i = malloc(sizeof(*i));
+    cJSON *fw = cJSON_CreateObject();
+    if (!i || !fw) {
+        free(i);
+        return fw;
+    }
+    pl_ota_get_info(i);
     const esp_app_desc_t *app = esp_app_get_description();
-    cJSON_AddStringToObject(fw, "version", app->version);
+    cJSON_AddStringToObject(fw, "version", i->version);
+    cJSON_AddStringToObject(fw, "elf_sha", i->elf_sha);
     cJSON_AddStringToObject(fw, "idf", app->idf_ver);
     char date[32];
     snprintf(date, sizeof(date), "%s %s", app->date, app->time);
     cJSON_AddStringToObject(fw, "build_date", date);
-    const esp_partition_t *run = esp_ota_get_running_partition();
-    cJSON_AddStringToObject(fw, "running_slot", run ? run->label : "?");
-    esp_ota_img_states_t st = ESP_OTA_IMG_UNDEFINED;
-    if (run) esp_ota_get_state_partition(run, &st);
-    cJSON_AddBoolToObject(fw, "pending_verify", st == ESP_OTA_IMG_PENDING_VERIFY);
-    const esp_partition_t *other = esp_ota_get_next_update_partition(NULL);
-    esp_app_desc_t od;
-    if (other && esp_ota_get_partition_description(other, &od) == ESP_OK) {
-        cJSON_AddStringToObject(fw, "other_slot_version", od.version);
-    } else {
-        cJSON_AddNullToObject(fw, "other_slot_version");
+    cJSON_AddStringToObject(fw, "running_slot", i->running_slot);
+    cJSON_AddBoolToObject(fw, "pending_verify", i->pending_verify);
+    if (i->pending_verify) {
+        cJSON_AddNumberToObject(fw, "confirm_left_s", i->confirm_left_s);
+        cJSON_AddStringToObject(fw, "confirm_waiting_for", i->confirm_waiting_for);
     }
+    cJSON_AddStringToObject(fw, "other_slot", i->other_slot);
+    if (i->other_version[0]) cJSON_AddStringToObject(fw, "other_slot_version", i->other_version);
+    else cJSON_AddNullToObject(fw, "other_slot_version");
+    cJSON_AddNumberToObject(fw, "slot_size", (double)i->slot_size);
+    cJSON_AddBoolToObject(fw, "uploading", i->busy);
+    if (i->busy) {
+        cJSON_AddNumberToObject(fw, "upload_done", (double)i->upload_done);
+        cJSON_AddNumberToObject(fw, "upload_total", (double)i->upload_total);
+    }
+    if (i->last_result[0]) {
+        cJSON *l = cJSON_AddObjectToObject(fw, "last_update");
+        if (l) {
+            cJSON_AddStringToObject(l, "result", i->last_result);
+            cJSON_AddStringToObject(l, "version", i->last_version);
+        }
+    }
+    free(i);
+    return fw;
+}
+
+static void add_firmware(cJSON *doc) {
+    cJSON *fw = ota_json();
+    if (fw) cJSON_AddItemToObject(doc, "firmware", fw);
 }
 
 static void add_tailscale(cJSON *doc) {
@@ -548,6 +572,69 @@ static esp_err_t h_coredump_delete(httpd_req_t *req) {
     return pl_web_send_ok(req);
 }
 
+/* ---- firmware ---- */
+
+static esp_err_t h_ota_get(httpd_req_t *req) {
+    pl_web_req_t r;
+    if (pl_web_begin(req, PL_EP_AUTH, PL_BODY_NONE, &r) != ESP_OK) return ESP_OK;
+    return pl_web_send_json(req, "200 OK", ota_json());
+}
+
+static esp_err_t h_ota_post(httpd_req_t *req) {
+    pl_web_req_t r;
+    if (pl_web_begin(req, PL_EP_AUTH, PL_BODY_BINARY, &r) != ESP_OK) return ESP_OK;
+    char q[32], v[4];
+    bool force = httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
+                 httpd_query_key_value(q, "force", v, sizeof(v)) == ESP_OK && strcmp(v, "1") == 0;
+    char err[128] = "";
+    pl_ota_upload_t *u = NULL;
+    esp_err_t e = pl_ota_upload_begin(req->content_len, force, &u, err, sizeof(err));
+    if (e != ESP_OK) {
+        httpd_resp_set_hdr(req, "Connection", "close");
+        return pl_web_send_error(req, e == ESP_ERR_INVALID_STATE  ? "409 Conflict"
+                                      : e == ESP_ERR_INVALID_SIZE ? "413 Payload Too Large"
+                                                                  : "500 Internal Server Error", err);
+    }
+    ESP_LOGI(TAG, "Firmware upload started over the web (%s)", pl_web_class_name(r.cls));
+    const size_t chunk = 4096;
+    char *buf = malloc(chunk);
+    size_t left = req->content_len;
+    int timeouts = 0;
+    while (buf && left > 0 && e == ESP_OK) {
+        int n = httpd_req_recv(req, buf, left < chunk ? left : chunk);
+        /* httpd serves one request at a time: a stalled upload holds up the
+         * whole web server, so give up after 20 s of silence */
+        if (n == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 2) continue;
+        if (n <= 0) {
+            free(buf);
+            pl_ota_upload_abort(u);
+            return ESP_FAIL;                                              /* the client went away */
+        }
+        timeouts = 0;
+        e = pl_ota_upload_write(u, buf, (size_t)n, err, sizeof(err));
+        left -= (size_t)n;
+    }
+    free(buf);
+    if (e != ESP_OK || left) {
+        pl_ota_upload_abort(u);
+        httpd_resp_set_hdr(req, "Connection", "close");
+        return pl_web_send_error(req, "422 Unprocessable Entity", err[0] ? err : "out of memory");
+    }
+    char version[33] = "";
+    e = pl_ota_upload_finish(u, version, err, sizeof(err));
+    if (e != ESP_OK) return pl_web_send_error(req, "422 Unprocessable Entity", err);
+    cJSON *doc = cJSON_CreateObject();
+    if (doc) {
+        cJSON_AddBoolToObject(doc, "ok", true);
+        cJSON_AddStringToObject(doc, "version", version);
+        cJSON_AddBoolToObject(doc, "restarting", true);
+    }
+    ESP_LOGW(TAG, "Restarting into firmware %s", version);
+    esp_err_t ret = pl_web_send_json(req, "200 OK", doc);
+    later(do_restart, 1000);
+    return ret;
+}
+
 /* ---- system ---- */
 
 static esp_err_t h_reboot(httpd_req_t *req) {
@@ -596,6 +683,8 @@ esp_err_t pl_web_api_register(httpd_handle_t h) {
         { .uri = "/api/coredump/info", .method = HTTP_GET, .handler = h_coredump_info },
         { .uri = "/api/coredump", .method = HTTP_GET, .handler = h_coredump_get },
         { .uri = "/api/coredump", .method = HTTP_DELETE, .handler = h_coredump_delete },
+        { .uri = "/api/ota", .method = HTTP_GET, .handler = h_ota_get },
+        { .uri = "/api/ota", .method = HTTP_POST, .handler = h_ota_post },
         { .uri = "/api/reboot", .method = HTTP_POST, .handler = h_reboot },
         { .uri = "/api/factory-reset", .method = HTTP_POST, .handler = h_factory_reset },
     };

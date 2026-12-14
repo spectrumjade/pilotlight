@@ -69,6 +69,21 @@ against DNS rebinding). The short MagicDNS name is the hostname and works as is;
 The console stays useful: `password reset` for a lost password, `factory-reset yes` to start
 over.
 
+## Firmware updates
+
+Build, then install `build/pilotlight.bin` from the *Firmware* page, or from a terminal:
+
+```sh
+read -rs PL_PW; export PL_PW        # the admin password, typed silently
+tools/pl_ota_push.py --image build/pilotlight.bin pilotlight-a03ba8 100.101.102.103
+```
+
+The device writes the image to its other slot and restarts into it. The new firmware is on
+probation until it has been connected to Tailscale for 10 s and its web server answers (5 min by
+default, `ota.confirm_timeout_s`). If that doesn't happen, or it crashes or loses power first, the
+device goes back to the previous firmware by itself and says so on the Status and Firmware
+pages. The push script reports each device as OK, ROLLED-BACK or FAILED.
+
 ## Host tests
 
 The pure-logic modules (`components/pl_core`) are unit-tested on the host with ASan/UBSan:

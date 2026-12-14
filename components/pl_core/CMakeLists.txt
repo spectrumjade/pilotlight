@@ -13,6 +13,7 @@ idf_component_register(
          "src/pl_session.c"
          "src/pl_logring.c"
          "src/pl_password.c"
+         "src/pl_appimg.c"
     INCLUDE_DIRS "include"
     REQUIRES json microlink
 )
