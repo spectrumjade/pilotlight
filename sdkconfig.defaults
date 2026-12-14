@@ -96,6 +96,9 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 # The default event loop runs the uplink handlers (which log and query the
 # netif); 2304 left only ~250 bytes on hardware with debug logging.
 CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+# lwIP's thread also runs the log-ring hook (MicroLink logs from it); the
+# default 3072 left ~1.1 KB headroom once the hook was in.
+CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096
 
 # --- Logging ---------------------------------------------------------------------
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y

@@ -1,9 +1,9 @@
 /*
  * Pilot Light: app_main only wires modules together.
  *
- * Boot order: banner, NVS, settings, board, network stack, uplink
- * (WiFi), Tailscale manager, serial console. The web UI, OTA and recovery
- * arrive in later phases (docs/DESIGN.md).
+ * Boot order: log ring, banner, NVS, settings, admin password, board,
+ * network stack, serial console, Tailscale manager, uplink (WiFi), web
+ * server. OTA and recovery arrive in later phases (docs/DESIGN.md).
  */
 #include <inttypes.h>
 #include <stdlib.h>
@@ -23,32 +23,13 @@
 #include "microlink.h"
 #include "pl_board.h"
 #include "pl_console.h"
+#include "pl_diag.h"
 #include "pl_settings.h"
 #include "pl_ts.h"
 #include "pl_uplink.h"
+#include "pl_web.h"
 
 static const char *TAG = "pilotlight";
-
-static const char *reset_reason_str(esp_reset_reason_t r) {
-    switch (r) {
-    case ESP_RST_POWERON:   return "power-on";
-    case ESP_RST_EXT:       return "external pin";
-    case ESP_RST_SW:        return "software";
-    case ESP_RST_PANIC:     return "panic";
-    case ESP_RST_INT_WDT:   return "interrupt watchdog";
-    case ESP_RST_TASK_WDT:  return "task watchdog";
-    case ESP_RST_WDT:       return "other watchdog";
-    case ESP_RST_DEEPSLEEP: return "deep sleep";
-    case ESP_RST_BROWNOUT:  return "brownout";
-    case ESP_RST_SDIO:      return "SDIO";
-    case ESP_RST_USB:       return "USB";
-    case ESP_RST_JTAG:      return "JTAG";
-    case ESP_RST_EFUSE:     return "eFuse";
-    case ESP_RST_PWR_GLITCH:return "power glitch";
-    case ESP_RST_CPU_LOCKUP:return "CPU lockup";
-    default:                return "unknown";
-    }
-}
 
 static void print_banner(void) {
     const esp_app_desc_t *app = esp_app_get_description();
@@ -61,7 +42,7 @@ static void print_banner(void) {
     ESP_LOGI(TAG, "Board: %s", pl_board_get()->name);
     ESP_LOGI(TAG, "Running slot: %s @0x%" PRIx32 " (ota state %d)",
              running ? running->label : "?", running ? running->address : 0, (int)ota_state);
-    ESP_LOGI(TAG, "Reset reason: %s", reset_reason_str(esp_reset_reason()));
+    ESP_LOGI(TAG, "Reset reason: %s", pl_diag_reset_reason_name(esp_reset_reason()));
     ESP_LOGI(TAG, "PSRAM: %u bytes, free internal heap: %u bytes",
              (unsigned)esp_psram_get_size(),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
@@ -106,7 +87,7 @@ static void on_settings_changed(void *arg, esp_event_base_t base, int32_t id, vo
     }
     if (ev->changes & PL_CHANGE_HOSTNAME) pl_uplink_wifi_set_hostname(s->device.hostname);
     if (ev->changes & PL_CHANGE_UPLINK) pl_uplink_wifi_reconfigure(s);
-    if (ev->changes & PL_CHANGE_WEB) ESP_LOGI(TAG, "Web settings saved (the web server arrives in a later version)");
+    if (ev->changes & PL_CHANGE_WEB) ESP_LOGI(TAG, "Web access settings changed (they apply to the next request)");
     memset(s, 0, sizeof(*s));   /* holds secrets */
     free(s);
 }
@@ -139,18 +120,26 @@ static void status_loop(void) {
     }
 }
 
-void app_main(void) {
-    print_banner();
+#define LOG_RING_BYTES (64 * 1024)   /* PSRAM; about 800 lines */
 
-    esp_err_t err = init_nvs();
+void app_main(void) {
+    esp_err_t err = pl_diag_log_start(LOG_RING_BYTES);
+    print_banner();
+    if (err != ESP_OK) ESP_LOGE(TAG, "Log ring unavailable: %s", esp_err_to_name(err));
+
+    err = init_nvs();
     if (err != ESP_OK) ESP_LOGE(TAG, "NVS init failed: %s", esp_err_to_name(err));
-    pl_settings_init(err == ESP_OK);
+    bool nvs_ok = err == ESP_OK;
+    pl_settings_init(nvs_ok);
 
     pl_settings_t *s = malloc(sizeof(*s));
     if (!s) abort();
     pl_settings_get(s);
     esp_log_level_set("*", (esp_log_level_t)s->device.log_level);
     ESP_LOGI(TAG, "Hostname: %s", s->device.hostname);
+
+    err = pl_web_auth_init(nvs_ok);
+    if (err != ESP_OK) ESP_LOGE(TAG, "Admin password setup failed: %s", esp_err_to_name(err));
 
     ESP_ERROR_CHECK(pl_board_init());
     ESP_ERROR_CHECK(esp_netif_init());
@@ -169,6 +158,8 @@ void app_main(void) {
     }
     err = pl_uplink_mgr_start(s);
     if (err != ESP_OK) ESP_LOGE(TAG, "Uplink failed to start: %s", esp_err_to_name(err));
+    err = pl_web_start();
+    if (err != ESP_OK) ESP_LOGE(TAG, "Web server failed to start: %s", esp_err_to_name(err));
 
     s_led_enabled = s->device.led;
     memset(s, 0, sizeof(*s));   /* holds secrets */

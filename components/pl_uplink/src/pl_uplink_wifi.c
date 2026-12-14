@@ -43,6 +43,7 @@ typedef struct {
     esp_netif_t *netif;
     EventGroupHandle_t ev;
     SemaphoreHandle_t mux;              /* guards nets/count/hostname */
+    SemaphoreHandle_t scan_mux;         /* one scan at a time (task or API) */
     pl_wifi_network_t nets[PL_WIFI_MAX_NETWORKS];
     uint8_t count;
     volatile bool got_ip;
@@ -125,7 +126,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
 static void scan_visible(const pl_wifi_network_t *nets, int count, bool *visible) {
     for (int i = 0; i < count; i++) visible[i] = nets[i].hidden;
     wifi_scan_config_t cfg = { .show_hidden = false };
+    xSemaphoreTake(s_wifi.scan_mux, portMAX_DELAY);
     if (esp_wifi_scan_start(&cfg, true) != ESP_OK) {
+        xSemaphoreGive(s_wifi.scan_mux);
         ESP_LOGW(TAG, "Scan failed; trying every network");
         for (int i = 0; i < count; i++) visible[i] = true;
         return;
@@ -143,6 +146,65 @@ static void scan_visible(const pl_wifi_network_t *nets, int count, bool *visible
     }
     free(recs);
     esp_wifi_clear_ap_list();
+    xSemaphoreGive(s_wifi.scan_mux);
+}
+
+static const char *auth_name(wifi_auth_mode_t m) {
+    switch (m) {
+    case WIFI_AUTH_OPEN:            return "open";
+    case WIFI_AUTH_WEP:             return "wep";
+    case WIFI_AUTH_WPA_PSK:         return "wpa";
+    case WIFI_AUTH_WPA2_PSK:        return "wpa2";
+    case WIFI_AUTH_WPA_WPA2_PSK:    return "wpa/wpa2";
+    case WIFI_AUTH_WPA3_PSK:        return "wpa3";
+    case WIFI_AUTH_WPA2_WPA3_PSK:   return "wpa2/wpa3";
+    case WIFI_AUTH_OWE:             return "owe";
+    case WIFI_AUTH_WPA2_ENTERPRISE:
+    case WIFI_AUTH_WPA3_ENTERPRISE:
+    case WIFI_AUTH_WPA2_WPA3_ENTERPRISE:
+    case WIFI_AUTH_WPA3_ENT_192:    return "enterprise";
+    default:                        return "other";
+    }
+}
+
+int pl_uplink_wifi_scan(pl_wifi_scan_entry_t *out, int max) {
+    if (!s_wifi.started || max <= 0) return -1;
+    /* mid-connect the driver refuses to scan; the task's own scan waits for us */
+    if (xSemaphoreTake(s_wifi.scan_mux, pdMS_TO_TICKS(5000)) != pdTRUE) return -1;
+    wifi_scan_config_t cfg = { .show_hidden = false };
+    esp_err_t err = esp_wifi_scan_start(&cfg, true);
+    uint16_t n = MAX_SCAN_RECORDS;
+    wifi_ap_record_t *recs = err == ESP_OK ? calloc(n, sizeof(*recs)) : NULL;
+    int count = -1;
+    if (recs && esp_wifi_scan_get_ap_records(&n, recs) == ESP_OK) {
+        count = 0;
+        for (int r = 0; r < n && count < max; r++) {
+            if (!recs[r].ssid[0]) continue;
+            int dup = -1;          /* one entry per SSID: the strongest AP */
+            for (int k = 0; k < count; k++) {
+                if (strncmp(out[k].ssid, (const char *)recs[r].ssid, sizeof(out[k].ssid)) == 0) dup = k;
+            }
+            if (dup >= 0) {
+                if (recs[r].rssi > out[dup].rssi) {
+                    out[dup].rssi = recs[r].rssi;
+                    out[dup].channel = recs[r].primary;
+                }
+                continue;
+            }
+            pl_wifi_scan_entry_t *e = &out[count++];
+            memset(e, 0, sizeof(*e));
+            memcpy(e->ssid, recs[r].ssid, strnlen((const char *)recs[r].ssid, sizeof(recs[r].ssid)));
+            e->rssi = recs[r].rssi;
+            e->channel = recs[r].primary;
+            e->auth = auth_name(recs[r].authmode);
+        }
+    } else if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Scan: %s", esp_err_to_name(err));
+    }
+    free(recs);
+    if (err == ESP_OK) esp_wifi_clear_ap_list();
+    xSemaphoreGive(s_wifi.scan_mux);
+    return count;
 }
 
 /* One attempt. True once the network gave us an IPv4 address. */
@@ -273,7 +335,8 @@ static esp_err_t wifi_start(pl_uplink_t *u, const pl_settings_t *s) {
     s_wifi.current = -1;
     s_wifi.ev = xEventGroupCreate();
     s_wifi.mux = xSemaphoreCreateMutex();
-    if (!s_wifi.ev || !s_wifi.mux) return ESP_ERR_NO_MEM;
+    s_wifi.scan_mux = xSemaphoreCreateMutex();
+    if (!s_wifi.ev || !s_wifi.mux || !s_wifi.scan_mux) return ESP_ERR_NO_MEM;
     copy_settings(s);
 
     /* Default ifkey "WIFI_STA_DEF": MicroLink finds the LAN by it. */

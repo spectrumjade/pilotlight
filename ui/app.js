@@ -1,0 +1,898 @@
+// Pilot Light admin UI: Preact components written with htm, no build step.
+// Talks to the REST API in docs/DESIGN.md 5.3. The session token lives in
+// sessionStorage; every request carries X-PilotLight: 1 (CSRF rule).
+import { h, render } from './vendor/preact.mjs';
+import { useState, useEffect, useRef, useCallback } from './vendor/hooks.mjs';
+import htm from './vendor/htm.mjs';
+
+const html = htm.bind(h);
+const TOKEN = 'pl_token';
+
+// ---------------------------------------------------------------- API
+
+class ApiError extends Error {
+  constructor(status, message, data) {
+    super(message);
+    this.status = status;
+    this.data = data;
+  }
+}
+
+let onUnauthorized = () => {};
+
+async function api(method, path, body) {
+  const headers = { 'X-PilotLight': '1' };
+  const token = sessionStorage.getItem(TOKEN);
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const opt = { method, headers, cache: 'no-store' };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    opt.body = JSON.stringify(body);
+  }
+  let res;
+  try {
+    res = await fetch(path, opt);
+  } catch (e) {
+    throw new ApiError(0, 'The device is not answering. It may be restarting, or out of reach from here.');
+  }
+  const type = res.headers.get('Content-Type') || '';
+  const data = type.includes('application/json') ? await res.json().catch(() => null) : null;
+  if (res.status === 401 && path !== '/api/login') {
+    sessionStorage.removeItem(TOKEN);
+    onUnauthorized();
+  }
+  if (!res.ok) throw new ApiError(res.status, (data && data.error) || `Request failed (${res.status})`, data);
+  return data;
+}
+
+// Fetch a binary download with the session token and save it.
+async function download(path, filename) {
+  const res = await fetch(path, { headers: { Authorization: `Bearer ${sessionStorage.getItem(TOKEN)}` } });
+  if (!res.ok) throw new ApiError(res.status, `Download failed (${res.status})`);
+  saveBlob(await res.blob(), filename);
+}
+
+function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// 422 {errors:[{path,message}]} -> {path: message}
+function errorMap(e) {
+  const out = {};
+  if (e && e.data && Array.isArray(e.data.errors)) {
+    for (const it of e.data.errors) out[it.path || ''] = it.message;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- helpers
+
+function useHash() {
+  const get = () => (location.hash.replace(/^#\/?/, '') || 'status');
+  const [route, setRoute] = useState(get());
+  useEffect(() => {
+    const f = () => setRoute(get());
+    addEventListener('hashchange', f);
+    return () => removeEventListener('hashchange', f);
+  }, []);
+  return route;
+}
+
+function duration(s) {
+  if (s == null) return '';
+  s = Math.floor(s);
+  const d = Math.floor(s / 86400), hh = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  if (d) return `${d} d ${hh} h`;
+  if (hh) return `${hh} h ${m} min`;
+  if (m) return `${m} min ${s % 60} s`;
+  return `${s} s`;
+}
+
+const kb = (n) => `${Math.round(n / 1024)} KB`;
+const lines = (text) => text.split('\n').map((l) => l.trim()).filter(Boolean);
+
+function Flame({ state }) {
+  // lit = connected; flicker = on its way; out = stopped or failed
+  const cls = state === 'lit' ? 'flame' : state === 'flicker' ? 'flame flicker' : 'flame out';
+  return html`<svg class=${cls} viewBox="0 0 46 62" aria-hidden="true">
+    <path class="outer" d="M23 2C26 14 41 22 41 39a18 18 0 0 1-36 0C5 27 15 22 17 12c3 5 4 9 6 11 1-7 0-14 0-21z"/>
+    <path class="inner" d="M23 30c2 6 9 9 9 17a9 9 0 0 1-18 0c0-5 4-8 5-12 1 2 3 3 4 4 1-3 0-6 0-9z"/>
+  </svg>`;
+}
+
+const Field = ({ label, help, error, children }) => html`
+  <div class="field">
+    <label><span class="lt">${label}</span>${children}</label>
+    ${help && html`<div class="help">${help}</div>`}
+    ${error && html`<div class="err">${error}</div>`}
+  </div>`;
+
+const Check = ({ checked, onChange, children, help }) => html`
+  <label class="check">
+    <input type="checkbox" checked=${checked} onChange=${(e) => onChange(e.target.checked)}/>
+    <span>${children}${help && html`<div class="help">${help}</div>`}</span>
+  </label>`;
+
+// Load the settings once; save(patch) sends a merge-patch.
+function useSettings() {
+  const [settings, setSettings] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+  const [errors, setErrors] = useState({});
+  const [result, setResult] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const reload = useCallback(() => {
+    api('GET', '/api/settings').then(setSettings, (e) => setLoadError(e.message));
+  }, []);
+  useEffect(reload, []);
+  const save = async (patch) => {
+    setBusy(true);
+    setErrors({});
+    setResult(null);
+    try {
+      const r = await api('PATCH', '/api/settings', patch);
+      setResult(r);
+      reload();
+      return r;
+    } catch (e) {
+      const m = errorMap(e);
+      setErrors(Object.keys(m).length ? m : { '': e.message });
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { settings, loadError, errors, result, busy, save };
+}
+
+function SaveBar({ busy, result, errors, extra }) {
+  const general = errors[''] || (Object.keys(errors).length ? 'Some fields need fixing; see the messages above.' : null);
+  let done = null;
+  if (result) {
+    const c = result.changes || [];
+    done = !result.applied ? 'Nothing changed.'
+      : c.includes('wifi') ? 'Saved. WiFi is reconnecting; this page may lose contact for a few seconds.'
+      : c.includes('tailscale') ? 'Saved. Tailscale is restarting with the new settings.'
+      : 'Saved and applied.';
+  }
+  return html`<div class="actions">
+    <button class="primary" type="submit" disabled=${busy}>${busy ? 'Saving…' : 'Save'}</button>
+    ${extra}
+    ${general && html`<span class="err">${general}</span>`}
+    ${!general && done && html`<span class="saved">${done}</span>`}
+  </div>`;
+}
+
+const Loading = ({ error }) => error ? html`<p class="note bad">${error}</p>` : html`<p class="muted">Loading…</p>`;
+
+// ---------------------------------------------------------------- login
+
+function Login({ onLogin }) {
+  const [pw, setPw] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api('POST', '/api/login', { password: pw });
+      sessionStorage.setItem(TOKEN, r.token);
+      onLogin();
+    } catch (err) {
+      setError(err.status === 401 ? 'That password is not right.' : err.message);
+    } finally {
+      setBusy(false);
+      setPw('');
+    }
+  };
+  return html`<div class="login">
+    <${Flame} state="lit"/>
+    <h1>Pilot Light</h1>
+    <form onSubmit=${submit}>
+      <${Field} label="Admin password"
+        help="Printed on the USB serial console the first time the device started. Lost it? Run 'password reset' on the console.">
+        <input type="password" autocomplete="current-password" value=${pw} onInput=${(e) => setPw(e.target.value)} autofocus/>
+      <//>
+      ${error && html`<p class="err">${error}</p>`}
+      <button class="primary" disabled=${busy || !pw}>${busy ? 'Checking…' : 'Log in'}</button>
+    </form>
+  </div>`;
+}
+
+// ---------------------------------------------------------------- status
+
+function flameState(ts, uplinkUp) {
+  if (!ts) return 'out';
+  if (ts.state === 'connected') return 'lit';
+  if (!uplinkUp || ['stopped', 'error', 'auth failed', 'idle'].includes(ts.state)) return 'out';
+  return 'flicker';
+}
+
+function headline(ts, up) {
+  if (!up) return ['No network', 'The device is not connected to WiFi. It keeps trying the networks in Settings > WiFi.'];
+  switch (ts.state) {
+    case 'connected': return ['Connected to your tailnet', null];
+    case 'needs login': return ['Waiting for you to log in', 'Open the login link below to add this device to your tailnet.'];
+    case 'auth failed': return ['Tailscale refused the login', 'The auth key may be expired or used up. Set a new one under Settings > Tailscale.'];
+    case 'error': return ['Tailscale stopped with an error', 'See Diagnostics > Logs for the reason.'];
+    case 'stopped': return ['Tailscale is not running', null];
+    default: return ['Connecting to Tailscale', `Currently: ${ts.state}.`];
+  }
+}
+
+// "192.168.7.0/24,0.0.0.0/0" -> "subnet 192.168.7.0/24, exit node"
+function describeRoutes(s) {
+  const parts = (s || '').split(',').filter(Boolean);
+  const subnets = parts.filter((r) => r !== '0.0.0.0/0' && r !== '::/0');
+  const out = [];
+  if (subnets.length) out.push(`${subnets.length > 1 ? 'subnets' : 'subnet'} ${subnets.join(', ')}`);
+  if (parts.includes('0.0.0.0/0')) out.push('exit node');
+  return out.join(', ') || 'nothing';
+}
+
+function Status({ status, error }) {
+  if (!status) return html`<${Loading} error=${error}/>`;
+  const { tailscale: ts = {}, uplink: up = {}, device: dev = {}, firmware: fw = {} } = status;
+  const [title, sub] = headline(ts, up.up);
+  const peers = (ts.peers || []).slice().sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name));
+  return html`
+    <div class="hero">
+      <${Flame} state=${flameState(ts, up.up)}/>
+      <div>
+        <h1>${title}</h1>
+        <p>${sub || (ts.ipv4 ? `${ts.ipv4} as ${dev.hostname}` : dev.hostname)}</p>
+      </div>
+    </div>
+    ${ts.login_url && html`<p class="note warn">
+      This device is not in a tailnet yet. <a href=${ts.login_url} target="_blank" rel="noopener noreferrer">Open the Tailscale login page</a>
+      and approve it; the page shows here until that's done.</p>`}
+    ${error && html`<p class="note warn">${error}</p>`}
+
+    <h2>Tailscale</h2>
+    <div class="panel"><dl class="facts">
+      <dt>State</dt><dd>${ts.state}${ts.state === 'connected' && ` for ${duration(ts.connected_for_s)}`}</dd>
+      <dt>Tailnet IPv4</dt><dd>${ts.ipv4 || '–'}</dd>
+      <dt>Tailnet IPv6</dt><dd>${ts.ipv6 ? html`${ts.ipv6}${!ts.ipv6_in_use && html` <span class="muted">(assigned, unused without an exit node or IPv6 route)</span>`}` : '–'}</dd>
+      <dt>Advertising</dt><dd>${describeRoutes(ts.advertised_routes)}</dd>
+      <dt>Relay (DERP)</dt><dd>${ts.derp_region ? `region ${ts.derp_region}, ${ts.derp_connected ? 'connected' : 'not connected'}` : '–'}</dd>
+    </dl></div>
+
+    <h2>Network</h2>
+    <div class="panel"><dl class="facts">
+      ${up.up ? html`
+        <dt>WiFi</dt><dd>${up.ssid}, channel ${up.channel}</dd>
+        <dt>Signal</dt><dd>${up.rssi} dBm</dd>
+        <dt>Address</dt><dd>${up.ipv4} <span class="muted">via ${up.gateway}</span></dd>
+        <dt>IPv6</dt><dd>${(up.ipv6 || []).join(', ') || '–'}</dd>`
+      : html`<dt>WiFi</dt><dd>not connected</dd>`}
+    </dl></div>
+
+    <h2>Peers <span class="muted">(${peers.filter((p) => p.online).length} online of ${peers.length})</span></h2>
+    ${peers.length ? html`<div class="panel"><table>
+      <thead><tr><th>Name</th><th>Address</th><th>Path</th></tr></thead>
+      <tbody>${peers.map((p) => html`<tr>
+        <td><span class=${p.online ? 'dot on' : 'dot'} title=${p.online ? 'online' : 'offline'}></span>${p.name}</td>
+        <td>${p.ip}</td>
+        <td class="muted">${p.online ? (p.direct ? 'direct' : 'relayed') : ''}</td>
+      </tr>`)}</tbody></table></div>` : html`<p class="muted">No peers known yet.</p>`}
+
+    <h2>Device</h2>
+    <div class="panel"><dl class="facts">
+      <dt>Running for</dt><dd>${duration(dev.uptime_s)} <span class="muted">(last start: ${dev.reset_reason})</span></dd>
+      <dt>Firmware</dt><dd>${fw.version} <span class="muted">(ESP-IDF ${fw.idf})</span></dd>
+      <dt>Free memory</dt><dd>${kb(dev.heap_internal_free)} internal <span class="muted">(lowest ${kb(dev.heap_internal_min)})</span>, ${kb(dev.heap_psram_free)} PSRAM</dd>
+      <dt>Blocked LAN packets</dt><dd>${dev.forwarding_guard_drops}
+        <span class="muted">(LAN hosts trying to route through the device)</span></dd>
+      <dt>You're connected via</dt><dd>${dev.connection === 'tailnet' ? 'the tailnet' : 'the local network'}</dd>
+    </dl></div>`;
+}
+
+// ---------------------------------------------------------------- settings pages
+
+function DevicePage() {
+  const s = useSettings();
+  const [d, setD] = useState(null);
+  useEffect(() => { if (s.settings && !d) setD({ ...s.settings.device }); }, [s.settings]);
+  if (!d) return html`<h1>Device</h1><${Loading} error=${s.loadError}/>`;
+  const set = (k) => (v) => setD({ ...d, [k]: v });
+  const submit = (e) => { e.preventDefault(); s.save({ device: d }); };
+  return html`<h1>Device</h1>
+    <form onSubmit=${submit}>
+      <${Field} label="Hostname" error=${s.errors['device.hostname']}
+        help="The name in your tailnet and on the local network. Lowercase letters, digits and hyphens.">
+        <input type="text" value=${d.hostname} onInput=${(e) => set('hostname')(e.target.value)}/>
+      <//>
+      <${Check} checked=${d.led} onChange=${set('led')}
+        help="Solid when connected to the tailnet, slow blink while connecting, fast blink with no network.">Status LED<//>
+      <${Field} label="Log detail" error=${s.errors['device.log_level']}>
+        <select value=${d.log_level} onChange=${(e) => set('log_level')(e.target.value)}>
+          ${['error', 'warn', 'info', 'debug', 'verbose', 'none'].map((l) => html`<option value=${l}>${l}</option>`)}
+        </select>
+      <//>
+      <${SaveBar} ...${s}/>
+    </form>`;
+}
+
+function WifiPage() {
+  const s = useSettings();
+  const [w, setW] = useState(null);
+  const [scan, setScan] = useState(null);
+  const [scanning, setScanning] = useState(false);
+  const [localErr, setLocalErr] = useState(null);
+  useEffect(() => {
+    if (!s.settings) return;
+    const ws = s.settings.wifi;
+    setW({
+      country: ws.country, tx_power_dbm: ws.tx_power_dbm,
+      networks: ws.networks.map((n) => ({ ssid: n.ssid, origSsid: n.ssid, hidden: n.hidden, saved: !!(n.password && n.password.set), pw: '', open: !(n.password && n.password.set) })),
+    });
+  }, [s.settings]);
+  if (!w) return html`<h1>WiFi</h1><${Loading} error=${s.loadError}/>`;
+
+  const setNet = (i, patch) => setW({ ...w, networks: w.networks.map((n, k) => (k === i ? { ...n, ...patch } : n)) });
+  const move = (i, d) => {
+    const n = w.networks.slice();
+    [n[i], n[i + d]] = [n[i + d], n[i]];
+    setW({ ...w, networks: n });
+  };
+  const remove = (i) => setW({ ...w, networks: w.networks.filter((_, k) => k !== i) });
+  const add = (ssid = '', auth = 'wpa2') => setW({ ...w, networks: [...w.networks, { ssid, hidden: false, saved: false, pw: '', open: auth === 'open' }] });
+  const doScan = async () => {
+    setScanning(true);
+    try { setScan((await api('GET', '/api/wifi/scan')).networks); } catch (e) { setScan(e.message); }
+    setScanning(false);
+  };
+
+  const submit = (e) => {
+    e.preventDefault();
+    setLocalErr(null);
+    const networks = [];
+    for (const n of w.networks) {
+      const keep = n.saved && n.ssid === n.origSsid;
+      if (!n.pw && !n.open && !keep) {
+        setLocalErr(`"${n.ssid || 'New network'}": enter its password, or tick "Open network".`);
+        return;
+      }
+      const out = { ssid: n.ssid, hidden: n.hidden };
+      if (n.pw) out.password = n.pw;
+      else if (n.open) out.password = '';
+      networks.push(out);          // no password field: the device keeps the saved one
+    }
+    s.save({ wifi: { networks, country: w.country, tx_power_dbm: Number(w.tx_power_dbm) } });
+  };
+
+  return html`<h1>WiFi</h1>
+    <p class="lede">Networks are tried in this order. The device stays on the one that works until it drops.</p>
+    <form onSubmit=${submit}>
+      ${w.networks.map((n, i) => html`<div class="net">
+        <div class="head">
+          <strong>${n.ssid || 'New network'}</strong>
+          <button type="button" class="small" disabled=${i === 0} onClick=${() => move(i, -1)} aria-label="Move up">Up</button>
+          <button type="button" class="small" disabled=${i === w.networks.length - 1} onClick=${() => move(i, 1)} aria-label="Move down">Down</button>
+          <button type="button" class="small danger" onClick=${() => remove(i)}>Remove</button>
+        </div>
+        <${Field} label="Network name (SSID)" error=${s.errors[`wifi.networks[${i}].ssid`]}>
+          <input type="text" value=${n.ssid} onInput=${(e) => setNet(i, { ssid: e.target.value })}/>
+        <//>
+        ${!n.open && html`<${Field} label="Password" error=${s.errors[`wifi.networks[${i}].password`]}
+          help=${n.saved && n.ssid === n.origSsid ? 'Saved. Leave empty to keep it.' : null}>
+          <input type="password" autocomplete="new-password" value=${n.pw} onInput=${(e) => setNet(i, { pw: e.target.value })}/>
+        <//>`}
+        <div class="row">
+          <${Check} checked=${n.open} onChange=${(v) => setNet(i, { open: v, pw: '' })}>Open network (no password)<//>
+          <${Check} checked=${n.hidden} onChange=${(v) => setNet(i, { hidden: v })}>Hidden network<//>
+        </div>
+      </div>`)}
+      <div class="row">
+        <button type="button" onClick=${() => add()} disabled=${w.networks.length >= 8}>Add a network</button>
+        <button type="button" onClick=${doScan} disabled=${scanning}>${scanning ? 'Scanning…' : 'Scan for networks'}</button>
+      </div>
+      ${scan && (typeof scan === 'string' ? html`<p class="err">${scan}</p>` : html`<div class="scan"><ul>
+        ${scan.map((n) => html`<li>
+          <span class="grow">${n.ssid}</span>
+          <span class="muted">${n.rssi} dBm, ${n.auth}</span>
+          <button type="button" class="small" disabled=${w.networks.some((x) => x.ssid === n.ssid)} onClick=${() => add(n.ssid, n.auth)}>Add</button>
+        </li>`)}</ul></div>`)}
+
+      <h2>Radio</h2>
+      <div class="row">
+        <div class="grow"><${Field} label="Country code" error=${s.errors['wifi.country']} help='Two letters, e.g. US or DE. "01" is a safe worldwide default.'>
+          <input type="text" maxlength="2" value=${w.country} onInput=${(e) => setW({ ...w, country: e.target.value.toUpperCase() })}/>
+        <//></div>
+        <div class="grow"><${Field} label="Transmit power limit (dBm)" error=${s.errors['wifi.tx_power_dbm']} help="0 means the maximum the country allows.">
+          <input type="number" min="0" max="20" value=${w.tx_power_dbm} onInput=${(e) => setW({ ...w, tx_power_dbm: e.target.value })}/>
+        <//></div>
+      </div>
+      ${localErr && html`<p class="err">${localErr}</p>`}
+      <${SaveBar} ...${s}/>
+    </form>`;
+}
+
+function SecretField({ label, set, value, onChange, cleared, onClear, error, help }) {
+  return html`<${Field} label=${label} error=${error} help=${help}>
+      <input type="password" autocomplete="off" value=${value} disabled=${cleared}
+        placeholder=${set && !cleared ? 'Saved. Leave empty to keep it.' : ''} onInput=${(e) => onChange(e.target.value)}/>
+    <//>
+    ${set && html`<${Check} checked=${cleared} onChange=${onClear}>Remove the saved key<//>`}`;
+}
+
+function TailscalePage() {
+  const s = useSettings();
+  const [t, setT] = useState(null);
+  useEffect(() => {
+    if (!s.settings) return;
+    const ts = s.settings.tailscale;
+    setT({ ...ts, keySet: !!(ts.auth_key && ts.auth_key.set), key: '', clearKey: false });
+  }, [s.settings]);
+  if (!t) return html`<h1>Tailscale</h1><${Loading} error=${s.loadError}/>`;
+  const set = (k) => (v) => setT({ ...t, [k]: v });
+  const submit = (e) => {
+    e.preventDefault();
+    const { keySet, key, clearKey, auth_key, ...rest } = t;
+    const patch = { ...rest, derp_region: Number(rest.derp_region), max_peers: Number(rest.max_peers) };
+    if (key) patch.auth_key = key;
+    else if (clearKey) patch.auth_key = '';
+    s.save({ tailscale: patch });
+  };
+  const custom = !!t.ctrl_host;
+  return html`<h1>Tailscale</h1>
+    <p class="lede">Saving restarts the Tailscale connection; it is back within a few seconds.</p>
+    <form onSubmit=${submit}>
+      <${SecretField} label="Auth key" set=${t.keySet} value=${t.key} onChange=${set('key')}
+        cleared=${t.clearKey} onClear=${set('clearKey')} error=${s.errors['tailscale.auth_key']}
+        help="Optional. Without one, the device keeps its current login, or shows a login link on the Status page."/>
+
+      <h2>Control server</h2>
+      <${Field} label="Server" error=${s.errors['tailscale.ctrl_host']} help="Empty for Tailscale. For Headscale, its hostname, e.g. headscale.example.com.">
+        <input type="text" value=${t.ctrl_host} onInput=${(e) => set('ctrl_host')(e.target.value.trim())}/>
+      <//>
+      ${custom && html`<${Field} label="Server key" error=${s.errors['tailscale.ctrl_noise_key']}
+        help="The server's Noise public key: 64 hex characters (a mkey: prefix is fine).">
+        <input type="text" class="mono" value=${t.ctrl_noise_key} onInput=${(e) => set('ctrl_noise_key')(e.target.value.trim())}/>
+      <//>`}
+      <${Field} label="Connection" error=${s.errors['tailscale.ctrl_transport']}
+        help="Automatic uses plain HTTP to Tailscale (the traffic is encrypted anyway) and HTTPS to a custom server. HTTPS uses about 30 KB more memory.">
+        <select value=${t.ctrl_transport} onChange=${(e) => set('ctrl_transport')(e.target.value)}>
+          <option value="auto">Automatic</option><option value="tls">Always HTTPS</option><option value="plain">Always plain HTTP</option>
+        </select>
+      <//>
+
+      <h2>Advanced</h2>
+      <div class="row">
+        <div class="grow"><${Field} label="Relay region (DERP)" error=${s.errors['tailscale.derp_region']} help="0 picks the default.">
+          <input type="number" min="0" max="999" value=${t.derp_region} onInput=${(e) => set('derp_region')(e.target.value)}/>
+        <//></div>
+        <div class="grow"><${Field} label="Most peers" error=${s.errors['tailscale.max_peers']} help="1 to 64. Each uses memory.">
+          <input type="number" min="1" max="64" value=${t.max_peers} onInput=${(e) => set('max_peers')(e.target.value)}/>
+        <//></div>
+      </div>
+      <${Field} label="Priority peer" error=${s.errors['tailscale.priority_peer']} help="Optional tailnet IPv4 address that is always kept, even when the peer limit is reached.">
+        <input type="text" value=${t.priority_peer} onInput=${(e) => set('priority_peer')(e.target.value.trim())}/>
+      <//>
+      <${Check} checked=${t.streaming_map_fetch} onChange=${set('streaming_map_fetch')}
+        help="Reads the tailnet map in pieces. Helps on very large tailnets.">Streaming map fetch<//>
+      <${SaveBar} ...${s}/>
+    </form>`;
+}
+
+function RoutingPage() {
+  const s = useSettings();
+  const [r, setR] = useState(null);
+  useEffect(() => {
+    if (s.settings) setR({ routes: s.settings.routing.subnet_routes.join('\n'), exit: s.settings.routing.exit_node });
+  }, [s.settings]);
+  if (!r) return html`<h1>Routing</h1><${Loading} error=${s.loadError}/>`;
+  const routeErr = Object.entries(s.errors).filter(([k]) => k.startsWith('routing.subnet_routes')).map(([, v]) => v).join(' ');
+  const submit = (e) => { e.preventDefault(); s.save({ routing: { subnet_routes: lines(r.routes), exit_node: r.exit } }); };
+  return html`<h1>Routing</h1>
+    <p class="lede">What the device offers your tailnet. Each new route, and the exit node, must also be approved
+      in the Tailscale admin console (Machines, then this device, then Edit route settings).</p>
+    <form onSubmit=${submit}>
+      <${Field} label="Subnet routes" error=${routeErr || null}
+        help="One per line, e.g. 192.168.1.0/24. Tailnet devices reach these networks through this device.">
+        <textarea value=${r.routes} onInput=${(e) => setR({ ...r, routes: e.target.value })}></textarea>
+      <//>
+      <${Check} checked=${r.exit} onChange=${(v) => setR({ ...r, exit: v })}
+        help="Tailnet devices can send all their internet traffic out through this network.">Offer this device as an exit node<//>
+      <${SaveBar} ...${s}/>
+    </form>`;
+}
+
+function WebPage() {
+  const s = useSettings();
+  const [w, setW] = useState(null);
+  useEffect(() => {
+    if (s.settings) setW({ ...s.settings.web, hosts: s.settings.web.extra_hosts.join('\n') });
+  }, [s.settings]);
+  if (!w) return html`<h1>Web access</h1><${Loading} error=${s.loadError}/>`;
+  const submit = (e) => {
+    e.preventDefault();
+    s.save({ web: { lan: w.lan, tailnet: w.tailnet, extra_hosts: lines(w.hosts) } });
+  };
+  return html`<h1>Web access</h1>
+    <p class="lede">Where this page can be opened from. Changes apply to the next request, so turning off the
+      network you're using now cuts you off. The USB console always works.</p>
+    <form onSubmit=${submit}>
+      <${Check} checked=${w.lan} onChange=${(v) => setW({ ...w, lan: v })}
+        help="From devices on the same WiFi network, by the device's local address.">Local network<//>
+      <${Check} checked=${w.tailnet} onChange=${(v) => setW({ ...w, tailnet: v })}
+        help="From your tailnet, by the device's tailnet address or name.">Tailnet<//>
+      ${s.errors.web && html`<p class="err">${s.errors.web}</p>`}
+      <${Field} label="Other names for this device" error=${Object.entries(s.errors).filter(([k]) => k.startsWith('web.extra_hosts')).map(([, v]) => v).join(' ') || null}
+        help="Up to 4, one per line, e.g. its MagicDNS name. Requests under any other name are refused, which protects against DNS rebinding.">
+        <textarea value=${w.hosts} onInput=${(e) => setW({ ...w, hosts: e.target.value })}></textarea>
+      <//>
+      <${SaveBar} ...${s}/>
+    </form>`;
+}
+
+const RECOVERY_FIELDS = [
+  ['recovery', 'ml_restart_after_s', 'Restart Tailscale after (s) offline'],
+  ['recovery', 'reboot_after_s', 'Reboot after (s) offline'],
+  ['recovery', 'reboot_after_max_s', 'Longest wait between reboots (s)'],
+  ['recovery', 'lkg_after_failed_boots', 'Use the last working settings after this many failed starts'],
+  ['recovery', 'rescue_after_failed_boots', 'Open the rescue WiFi after this many failed starts'],
+  ['recovery', 'revert_window_s', 'Undo a risky change unless it connects within (s)'],
+  ['recovery', 'lkg_promote_after_s', 'Settings count as working after (s) connected'],
+  ['recovery', 'healthy_after_s', 'A start counts as good after (s) connected'],
+  ['ota', 'confirm_timeout_s', 'A firmware update must connect within (s)'],
+];
+
+function RecoveryPage() {
+  const s = useSettings();
+  const [v, setV] = useState(null);
+  useEffect(() => {
+    if (s.settings) setV({ recovery: { ...s.settings.recovery }, ota: { ...s.settings.ota } });
+  }, [s.settings]);
+  if (!v) return html`<h1>Recovery</h1><${Loading} error=${s.loadError}/>`;
+  const submit = (e) => {
+    e.preventDefault();
+    const num = (o) => Object.fromEntries(Object.entries(o).map(([k, x]) => [k, Number(x)]));
+    s.save({ recovery: num(v.recovery), ota: num(v.ota) });
+  };
+  return html`<h1>Recovery</h1>
+    <p class="note info">These timings are stored now. Automatic recovery (restarts, falling back to
+      working settings, the rescue WiFi) arrives in a later firmware update.</p>
+    <form onSubmit=${submit}>
+      ${RECOVERY_FIELDS.map(([sec, key, label]) => html`<${Field} label=${label} error=${s.errors[`${sec}.${key}`]}>
+        <input type="number" min="0" value=${v[sec][key]} onInput=${(e) => setV({ ...v, [sec]: { ...v[sec], [key]: e.target.value } })}/>
+      <//>`)}
+      <${SaveBar} ...${s}/>
+    </form>`;
+}
+
+function PasswordPage() {
+  const [f, setF] = useState({ old: '', nw: '', again: '' });
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (f.nw !== f.again) return setMsg({ err: 'The new passwords are not the same.' });
+    if (f.nw.length < 10 || f.nw.length > 64) return setMsg({ err: 'Use 10 to 64 characters.' });
+    setBusy(true);
+    try {
+      await api('POST', '/api/password', { old: f.old, new: f.nw });
+      setMsg({ ok: 'Password changed. Other sessions were logged out.' });
+      setF({ old: '', nw: '', again: '' });
+    } catch (err) {
+      setMsg({ err: err.message });
+    }
+    setBusy(false);
+  };
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  return html`<h1>Password</h1>
+    <form onSubmit=${submit}>
+      <${Field} label="Current password"><input type="password" autocomplete="current-password" value=${f.old} onInput=${set('old')}/><//>
+      <${Field} label="New password" help="10 to 64 characters."><input type="password" autocomplete="new-password" value=${f.nw} onInput=${set('nw')}/><//>
+      <${Field} label="New password again"><input type="password" autocomplete="new-password" value=${f.again} onInput=${set('again')}/><//>
+      <div class="actions">
+        <button class="primary" disabled=${busy || !f.old || !f.nw}>Change password</button>
+        ${msg && (msg.err ? html`<span class="err">${msg.err}</span>` : html`<span class="saved">${msg.ok}</span>`)}
+      </div>
+    </form>`;
+}
+
+function BackupPage({ status }) {
+  const [secrets, setSecrets] = useState(false);
+  const [pw, setPw] = useState('');
+  const [msg, setMsg] = useState(null);
+  const [errs, setErrs] = useState({});
+  const host = (status && status.device && status.device.hostname) || 'pilotlight';
+  const doExport = async (e) => {
+    e.preventDefault();
+    setMsg(null);
+    try {
+      const doc = await api('POST', '/api/settings/export', secrets ? { include_secrets: true, password: pw } : {});
+      saveBlob(new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' }), `${host}-settings${secrets ? '-with-secrets' : ''}.json`);
+      setMsg({ ok: secrets ? 'Downloaded. The file holds WiFi passwords and the auth key: store it safely.' : 'Downloaded.' });
+      setPw('');
+    } catch (err) {
+      setMsg({ err: err.message });
+    }
+  };
+  const doImport = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    setMsg(null);
+    setErrs({});
+    let doc;
+    try { doc = JSON.parse(await file.text()); } catch (err) { return setMsg({ err: `${file.name} is not a settings file (not valid JSON).` }); }
+    try {
+      const r = await api('POST', '/api/settings/import', doc);
+      setMsg({ ok: r.applied ? `Imported ${file.name} and applied it.` : `${file.name} matches the current settings.` });
+    } catch (err) {
+      const m = errorMap(err);
+      setErrs(m);
+      setMsg({ err: Object.keys(m).length ? 'The file was not imported:' : err.message });
+    }
+  };
+  return html`<h1>Backup</h1>
+    <h2>Export</h2>
+    <form onSubmit=${doExport}>
+      <${Check} checked=${secrets} onChange=${setSecrets}
+        help="Without them, an import onto this or another device keeps that device's own passwords.">Include WiFi passwords and the auth key<//>
+      ${secrets && html`<${Field} label="Admin password"><input type="password" autocomplete="current-password" value=${pw} onInput=${(e) => setPw(e.target.value)}/><//>`}
+      <button class="primary" disabled=${secrets && !pw}>Download settings</button>
+    </form>
+    <h2>Import</h2>
+    <p class="muted">Replaces every setting with the file's. Passwords the file leaves out stay as they are.</p>
+    <input type="file" accept=".json,application/json" onChange=${doImport}/>
+    ${msg && html`<p class=${msg.err ? 'err' : 'saved'}>${msg.err || msg.ok}</p>`}
+    ${Object.keys(errs).length > 0 && html`<ul>${Object.entries(errs).map(([p, m]) => html`<li><code>${p || 'file'}</code>: ${m}</li>`)}</ul>`}`;
+}
+
+// ---------------------------------------------------------------- diagnostics
+
+function PingPage() {
+  const [f, setF] = useState({ host: '', count: 4 });
+  const [res, setRes] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setRes(null);
+    try { setRes(await api('POST', '/api/diag/ping', { host: f.host.trim(), count: Number(f.count) })); } catch (err) { setRes({ error: err.message }); }
+    setBusy(false);
+  };
+  return html`<h1>Ping</h1>
+    <p class="lede">Sent from the device: a tailnet address tests the tunnel, a LAN or internet address tests the network.</p>
+    <form onSubmit=${submit} class="row">
+      <div class="grow"><${Field} label="Address or name"><input type="text" value=${f.host} onInput=${(e) => setF({ ...f, host: e.target.value })}/><//></div>
+      <div style="width:6rem"><${Field} label="Count"><input type="number" min="1" max="10" value=${f.count} onInput=${(e) => setF({ ...f, count: e.target.value })}/><//></div>
+      <button class="primary" disabled=${busy || !f.host.trim()}>${busy ? 'Pinging…' : 'Ping'}</button>
+    </form>
+    ${res && (res.error && !res.sent ? html`<p class="err">${res.error}</p>` : html`<div class="panel">
+      <p>${res.addr}: ${res.received} of ${res.sent} replies</p>
+      <table><tbody>${(res.rtt_ms || []).map((ms, i) => html`<tr><td>#${i + 1}</td><td>${ms == null ? html`<span class="muted">no reply</span>` : `${ms} ms`}</td></tr>`)}</tbody></table>
+    </div>`)}`;
+}
+
+function TcpPage() {
+  const [f, setF] = useState({ host: '', port: 443, timeout: 3000 });
+  const [res, setRes] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setRes(null);
+    try { setRes(await api('POST', '/api/diag/tcp', { host: f.host.trim(), port: Number(f.port), timeout_ms: Number(f.timeout) })); } catch (err) { setRes({ error: err.message }); }
+    setBusy(false);
+  };
+  return html`<h1>TCP connection test</h1>
+    <p class="lede">Opens a connection from the device to check that a service is reachable.</p>
+    <form onSubmit=${submit} class="row">
+      <div class="grow"><${Field} label="Address or name"><input type="text" value=${f.host} onInput=${(e) => setF({ ...f, host: e.target.value })}/><//></div>
+      <div style="width:6rem"><${Field} label="Port"><input type="number" min="1" max="65535" value=${f.port} onInput=${(e) => setF({ ...f, port: e.target.value })}/><//></div>
+      <div style="width:8rem"><${Field} label="Timeout (ms)"><input type="number" min="100" max="10000" value=${f.timeout} onInput=${(e) => setF({ ...f, timeout: e.target.value })}/><//></div>
+      <button class="primary" disabled=${busy || !f.host.trim()}>${busy ? 'Connecting…' : 'Connect'}</button>
+    </form>
+    ${res && (res.ok ? html`<p class="saved">Connected to ${res.addr} in ${res.ms} ms.</p>`
+      : html`<p class="err">${res.addr ? `${res.addr}: ` : ''}${res.error}${res.ms ? ` (after ${res.ms} ms)` : ''}</p>`)}`;
+}
+
+function LogsPage() {
+  const [rows, setRows] = useState([]);
+  const [paused, setPaused] = useState(false);
+  const [error, setError] = useState(null);
+  const after = useRef(0);
+  const box = useRef(null);
+  useEffect(() => {
+    if (paused) return;
+    let stop = false, timer;
+    const tick = async () => {
+      try {
+        const r = await api('GET', `/api/logs?after=${after.current}`);
+        setError(null);
+        if (r.lines.length) {
+          after.current = r.next;
+          const el = box.current;
+          const atBottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+          setRows((old) => old.concat(r.lines).slice(-2000));
+          if (atBottom) requestAnimationFrame(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; });
+        }
+        if (!stop) timer = setTimeout(tick, r.more ? 50 : 2000);
+      } catch (e) {
+        setError(e.message);
+        if (!stop) timer = setTimeout(tick, 4000);
+      }
+    };
+    tick();
+    return () => { stop = true; clearTimeout(timer); };
+  }, [paused]);
+  const saveLog = () => saveBlob(new Blob([rows.map((r) => r[1]).join('\n') + '\n'], { type: 'text/plain' }), 'pilotlight-log.txt');
+  return html`<h1>Logs</h1>
+    <div class="row" style="margin-bottom:.75rem">
+      <button type="button" onClick=${() => setPaused(!paused)}>${paused ? 'Resume' : 'Pause'}</button>
+      <button type="button" onClick=${saveLog} disabled=${!rows.length}>Download</button>
+      <span class="muted">The device keeps the most recent lines in memory; they are lost when it restarts.</span>
+    </div>
+    ${error && html`<p class="note warn">${error}</p>`}
+    <pre class="log" ref=${box}>${rows.map(([seq, t]) => html`<div key=${seq} class=${t[0] === 'E' ? 'E' : t[0] === 'W' ? 'W' : ''}>${t}</div>`)}</pre>`;
+}
+
+function CoredumpPage() {
+  const [info, setInfo] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const load = () => api('GET', '/api/coredump/info').then(setInfo, (e) => setMsg({ err: e.message }));
+  useEffect(load, []);
+  const erase = async () => {
+    try { await api('DELETE', '/api/coredump'); setMsg({ ok: 'Crash report deleted.' }); load(); } catch (e) { setMsg({ err: e.message }); }
+  };
+  const get = async () => {
+    try { await download('/api/coredump', 'pilotlight-coredump.bin'); } catch (e) { setMsg({ err: e.message }); }
+  };
+  return html`<h1>Crash report</h1>
+    ${!info ? html`<${Loading} error=${msg && msg.err}/>` : !info.present ? html`<p>No crash has been recorded.</p>` : html`
+      <p class="note warn">The device crashed at some point and saved a report.</p>
+      <div class="panel"><dl class="facts">
+        <dt>Task</dt><dd>${info.task}</dd>
+        <dt>Reason</dt><dd>${info.reason || '–'}</dd>
+        <dt>Address</dt><dd class="mono">${info.pc}</dd>
+        <dt>Backtrace</dt><dd class="mono">${(info.backtrace || []).join(' ')}${info.backtrace_corrupted ? ' (corrupted)' : ''}</dd>
+        <dt>Firmware</dt><dd class="mono">${info.app_sha256}</dd>
+        <dt>Size</dt><dd>${kb(info.size)}</dd>
+      </dl></div>
+      <div class="row">
+        <button type="button" class="primary" onClick=${get}>Download report</button>
+        <button type="button" class="danger" onClick=${erase}>Delete report</button>
+      </div>
+      <p class="muted">Decode it with the matching firmware's ELF file:
+        <code>espcoredump.py info_corefile --core-format raw --core pilotlight-coredump.bin pilotlight.elf</code></p>`}
+    ${msg && html`<p class=${msg.err ? 'err' : 'saved'}>${msg.err || msg.ok}</p>`}`;
+}
+
+// ---------------------------------------------------------------- firmware, system
+
+function FirmwarePage({ status }) {
+  const fw = status && status.firmware;
+  if (!fw) return html`<h1>Firmware</h1><${Loading}/>`;
+  return html`<h1>Firmware</h1>
+    <div class="panel"><dl class="facts">
+      <dt>Running</dt><dd>${fw.version} <span class="muted">(slot ${fw.running_slot}${fw.pending_verify ? ', not yet confirmed' : ''})</span></dd>
+      <dt>Built</dt><dd>${fw.build_date} with ESP-IDF ${fw.idf}</dd>
+      <dt>Other slot</dt><dd>${fw.other_slot_version || html`<span class="muted">empty</span>`}</dd>
+    </dl></div>
+    <p class="muted">Updating over the network comes in the next firmware version. Until then, flash over USB.</p>`;
+}
+
+function SystemPage({ onLogout }) {
+  const [armed, setArmed] = useState(false);
+  const [confirm, setConfirm] = useState('');
+  const [msg, setMsg] = useState(null);
+  const reboot = async () => {
+    if (!armed) return setArmed(true);
+    try { await api('POST', '/api/reboot', {}); setMsg({ ok: 'Restarting. Log in again in about 20 seconds.' }); } catch (e) { setMsg({ err: e.message }); }
+    setArmed(false);
+  };
+  const reset = async (e) => {
+    e.preventDefault();
+    try {
+      await api('POST', '/api/factory-reset', { confirm: 'factory-reset' });
+      setMsg({ ok: 'Erased. The device restarts as new: set it up again over USB.' });
+    } catch (err) { setMsg({ err: err.message }); }
+  };
+  return html`<h1>System</h1>
+    <h2>Restart</h2>
+    <p class="muted">Restarting takes about 20 seconds; everyone is logged out.</p>
+    <div class="row">
+      <button type="button" class=${armed ? 'danger' : ''} onClick=${reboot}>${armed ? 'Click again to restart' : 'Restart'}</button>
+      ${armed && html`<button type="button" onClick=${() => setArmed(false)}>Cancel</button>`}
+    </div>
+    <h2>Factory reset</h2>
+    <p class="muted">Erases every setting, the admin password and the device's Tailscale identity. It disappears
+      from the network until it is set up again over USB, and must be removed and re-added in the Tailscale admin console.</p>
+    <form onSubmit=${reset} class="row">
+      <div class="grow"><${Field} label='Type "factory-reset" to confirm'><input type="text" value=${confirm} onInput=${(e) => setConfirm(e.target.value)}/><//></div>
+      <button class="danger" disabled=${confirm !== 'factory-reset'}>Erase everything</button>
+    </form>
+    <h2>Session</h2>
+    <button type="button" onClick=${onLogout}>Log out</button>
+    ${msg && html`<p class=${msg.err ? 'err' : 'saved'}>${msg.err || msg.ok}</p>`}`;
+}
+
+// ---------------------------------------------------------------- app shell
+
+const NAV = [
+  ['status', 'Status'],
+  'Settings',
+  ['settings/device', 'Device', true], ['settings/wifi', 'WiFi', true], ['settings/tailscale', 'Tailscale', true],
+  ['settings/routing', 'Routing', true], ['settings/web', 'Web access', true], ['settings/recovery', 'Recovery', true],
+  ['settings/password', 'Password', true], ['settings/backup', 'Backup', true],
+  'Diagnostics',
+  ['diag/ping', 'Ping', true], ['diag/tcp', 'TCP test', true], ['diag/logs', 'Logs', true], ['diag/coredump', 'Crash report', true],
+  null,
+  ['firmware', 'Firmware'], ['system', 'System'],
+];
+
+function App() {
+  const [authed, setAuthed] = useState(!!sessionStorage.getItem(TOKEN));
+  const [status, setStatus] = useState(null);
+  const [statusErr, setStatusErr] = useState(null);
+  const route = useHash();
+  onUnauthorized = () => setAuthed(false);
+
+  useEffect(() => {
+    if (!authed) return;
+    let stop = false, timer;
+    const poll = async () => {
+      try {
+        const s = await api('GET', '/api/status');
+        if (!stop) { setStatus(s); setStatusErr(null); }
+      } catch (e) {
+        if (!stop && e.status !== 401) setStatusErr(e.message);
+      }
+      if (!stop) timer = setTimeout(poll, 2000);
+    };
+    poll();
+    return () => { stop = true; clearTimeout(timer); };
+  }, [authed]);
+
+  if (!authed) return html`<${Login} onLogin=${() => setAuthed(true)}/>`;
+
+  const logout = async () => {
+    try { await api('POST', '/api/logout', {}); } catch (e) { /* logged out either way */ }
+    sessionStorage.removeItem(TOKEN);
+    setAuthed(false);
+    setStatus(null);
+  };
+
+  const pages = {
+    'status': () => html`<${Status} status=${status} error=${statusErr}/>`,
+    'settings/device': () => html`<${DevicePage}/>`,
+    'settings/wifi': () => html`<${WifiPage}/>`,
+    'settings/tailscale': () => html`<${TailscalePage}/>`,
+    'settings/routing': () => html`<${RoutingPage}/>`,
+    'settings/web': () => html`<${WebPage}/>`,
+    'settings/recovery': () => html`<${RecoveryPage}/>`,
+    'settings/password': () => html`<${PasswordPage}/>`,
+    'settings/backup': () => html`<${BackupPage} status=${status}/>`,
+    'diag/ping': () => html`<${PingPage}/>`,
+    'diag/tcp': () => html`<${TcpPage}/>`,
+    'diag/logs': () => html`<${LogsPage}/>`,
+    'diag/coredump': () => html`<${CoredumpPage}/>`,
+    'firmware': () => html`<${FirmwarePage} status=${status}/>`,
+    'system': () => html`<${SystemPage} onLogout=${logout}/>`,
+  };
+  const page = pages[route] || pages.status;
+  const lit = status ? flameState(status.tailscale, status.uplink && status.uplink.up) : 'out';
+  return html`<div class="shell">
+    <aside class="side">
+      <div class="brand"><${Flame} state=${lit}/>${(status && status.device.hostname) || 'Pilot Light'}</div>
+      <nav>${NAV.map((n) => !n ? html`<div class="group"></div>`
+        : typeof n === 'string' ? html`<div class="group">${n}</div>`
+        : html`<a href=${`#/${n[0]}`} class=${n[2] ? 'sub' : ''} aria-current=${route === n[0] ? 'page' : null}>${n[1]}</a>`)}</nav>
+    </aside>
+    <main key=${route}>${route !== 'status' && statusErr && html`<p class="note warn">${statusErr}</p>`}${page()}</main>
+  </div>`;
+}
+
+document.getElementById('app').textContent = '';
+render(html`<${App}/>`, document.getElementById('app'));

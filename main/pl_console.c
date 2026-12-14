@@ -1,11 +1,12 @@
 /*
  * Serial provisioning console (USB Serial/JTAG).
  *
- * Until the web UI exists (phase 5) this is how a device gets its settings;
- * afterwards it stays as a bench tool. Anyone at the USB port already has
- * full control of the device (they can reflash it), so the console asks for
- * no password, but it never prints secrets either: "settings" shows the
- * redacted form, and a "set" command is not echoed to the log.
+ * A bench tool next to the web UI: provisioning without a network, and a
+ * way back in when the admin password is lost. Anyone at the USB port
+ * already has full control of the device (they can reflash it), so the
+ * console asks for no password, but it never prints secrets either:
+ * "settings" shows the redacted form, and a "set" command is not echoed to
+ * the log.
  *
  *   help                  this list
  *   status                uplink, Tailscale and memory
@@ -14,6 +15,8 @@
  *                           set {"wifi":{"networks":[{"ssid":"Home","password":"..."}]}}
  *                           set {"tailscale":{"auth_key":"tskey-auth-..."}}
  *                         (applied at once: WiFi reconnects, Tailscale restarts)
+ *   password reset        new web admin password (printed here), logs everyone out
+ *   factory-reset yes     erase settings, password and Tailscale keys, reboot
  *   reboot                restart now
  */
 #include "pl_console.h"
@@ -32,6 +35,7 @@
 #include "pl_ts.h"
 #include "pl_fwd_guard.h"
 #include "pl_uplink.h"
+#include "pl_web.h"
 
 static const char *TAG = "console";
 
@@ -51,6 +55,8 @@ static void cmd_help(void) {
         "                    set {\"wifi\":{\"networks\":[{\"ssid\":\"Home\",\"password\":\"...\"}]}}\n"
         "                    set {\"tailscale\":{\"auth_key\":\"tskey-auth-...\"}}\n"
         "                    (applied at once)\n"
+        "  password reset    new web admin password, logs everyone out\n"
+        "  factory-reset yes erase settings, password and Tailscale keys; reboot\n"
         "  reboot            restart\n");
 }
 
@@ -96,7 +102,7 @@ static void cmd_status(void) {
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
            (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
-    static const char *tasks[] = { "main", "pl_ts", "pl_wifi", "console", "sys_evt", "tiT" };
+    static const char *tasks[] = { "main", "pl_ts", "pl_wifi", "console", "sys_evt", "tiT", "httpd" };
     printf("Stack headroom (bytes):");
     for (size_t i = 0; i < sizeof(tasks) / sizeof(tasks[0]); i++) {
         TaskHandle_t t = xTaskGetHandle(tasks[i]);
@@ -151,7 +157,7 @@ static void cmd_set(const char *json) {
                (changes & PL_CHANGE_LIVE) ? " device" : "",
                (changes & PL_CHANGE_UPLINK) ? " WiFi (reconnecting)" : "",
                (changes & PL_CHANGE_TS) ? " Tailscale (restarting)" : "",
-               (changes & PL_CHANGE_WEB) ? " web (saved for later)" : "");
+               (changes & PL_CHANGE_WEB) ? " web access" : "");
         fflush(stdout);
     } else {
         out("No change.\n");
@@ -178,6 +184,22 @@ static void run(char *line) {
     } else if (strcmp(line, "set") == 0) {
         if (arg && *arg) cmd_set(arg);
         else out("Usage: set <json merge-patch>\n");
+    } else if (strcmp(line, "password") == 0) {
+        if (arg && strcmp(arg, "reset") == 0) {
+            if (pl_web_password_reset() != ESP_OK) out("Couldn't make a new password; see the log\n");
+        } else {
+            out("Usage: password reset   (prints a new web admin password)\n");
+        }
+    } else if (strcmp(line, "factory-reset") == 0) {
+        if (arg && strcmp(arg, "yes") == 0) {
+            esp_err_t err = pl_settings_factory_reset();
+            printf("Factory reset %s; rebooting\n", err == ESP_OK ? "done" : "partly failed (see the log)");
+            fflush(stdout);
+            vTaskDelay(pdMS_TO_TICKS(200));
+            esp_restart();
+        } else {
+            out("Usage: factory-reset yes   (erases everything, including the Tailscale node key)\n");
+        }
     } else if (strcmp(line, "reboot") == 0) {
         out("Rebooting\n");
         vTaskDelay(pdMS_TO_TICKS(200));

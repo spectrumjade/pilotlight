@@ -433,6 +433,35 @@ is served gzipped (`Content-Encoding: gzip`) from flash. The UI is built from Pr
 written with htm tagged templates, loaded as ES modules. The setup page (§8.1) stays plain HTML+JS
 so it is tiny and works on any phone's captive-portal browser.
 
+### 5.5 As built (phase 5)
+
+- **Scope.** Everything above except: OTA endpoints (phase 6); `settings/confirm`, `/revert`,
+  `/restore-reverted`, `rescue-ap` and `setup`, plus the pending-apply and ladder fields of
+  `/api/status` (phase 7). Until phase 7, `web.*` changes apply to the next request with no
+  confirm window, so turning off the interface you're on cuts you off (the UI says so; the
+  console still works, and validation refuses turning both off).
+- **Responses.** A wrong Host gets `421 Misdirected Request`. API responses carry
+  `Cache-Control: no-store`; static files `no-cache` plus an `ETag` (a content hash made at build
+  time), so browsers revalidate cheaply and a firmware update can't leave a stale UI. The CSP is
+  `default-src 'self'; frame-ancestors 'none'` and `Referrer-Policy: no-referrer` is added.
+- **UI build.** `tools/pack_ui.py` gzips `ui/` into a C table at build time (deterministic:
+  mtime 0). 27 KB gzipped in total. Vendored Preact 11.3.0, its hooks and htm 3.1.1 are listed in
+  `ui/vendor/VERSIONS` with SHA-256s.
+- **Admin password.** PBKDF2-HMAC-SHA256, 10,000 iterations, 16-byte salt, in `pl_sys/auth`; a
+  login takes ~0.65 s on the S3. The first-boot banner is written with `printf`, not `ESP_LOG`,
+  so the password never enters the log ring the API serves. If the banner is missed (it prints
+  ~1 s after reset, often before a serial monitor reconnects), `password reset` on the console
+  makes a new one. Without NVS a temporary password is printed on every boot.
+- **Log ring.** 64 KB in PSRAM (~800 lines), fed by an `esp_log_set_vprintf` hook that still
+  prints everything. The hook runs in whichever task logs, so it shares one line buffer under a
+  mutex and skips (prints only) when called from an ISR or when the lock is busy >5 ms. lwIP's
+  thread logs through it, so its stack went from 3072 to 4096 bytes (headroom was 1.1 KB).
+  `GET /api/logs?after=N` returns `{lines: [[seq, text], ...], next, more}`, 300 lines at most.
+- **Factory reset** erases NVS namespaces `pl_cfg`, `pl_sys`, `microlink`, `ml_peers` and
+  `ml_config`, then reboots; the console has the same (`factory-reset yes`).
+- **Diagnostics** run in the web server's task and block it (ping ≤ 10 probes, 500 ms apart;
+  TCP ≤ 10 s). Acceptable for an admin page; the status poll simply waits.
+
 ---
 
 ## 6. OTA

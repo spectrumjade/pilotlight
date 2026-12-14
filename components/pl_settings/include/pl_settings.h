@@ -59,6 +59,11 @@ bool pl_settings_is_provisioned(void);
  * unchanged). */
 esp_err_t pl_settings_patch(const cJSON *patch, pl_errors_t *errs, unsigned *changes);
 
+/* Replace the settings with a whole document (export format, any
+ * supported version): absent fields take defaults, absent secrets keep
+ * their current values. Same results as pl_settings_patch. */
+esp_err_t pl_settings_import_doc(const cJSON *doc, pl_errors_t *errs, unsigned *changes);
+
 /* Store already-validated settings and make them current. */
 esp_err_t pl_settings_set(const pl_settings_t *s);
 
@@ -69,7 +74,12 @@ cJSON *pl_settings_export(bool include_secrets);
 esp_err_t pl_settings_lkg_get(pl_settings_t *out);
 esp_err_t pl_settings_lkg_save(const pl_settings_t *s);
 
-/* Erase every Pilot Light settings key (factory reset). */
+/* Factory reset: erase the settings, Pilot Light's system namespace
+ * (admin password, rescue AP key) and MicroLink's NVS (node key, peer
+ * cache). The caller reboots next: running modules still hold old state. */
+esp_err_t pl_settings_factory_reset(void);
+
+/* Erase every Pilot Light settings key. */
 esp_err_t pl_settings_erase_all(void);
 
 #ifdef __cplusplus

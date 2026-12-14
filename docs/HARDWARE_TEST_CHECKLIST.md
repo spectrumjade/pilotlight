@@ -59,7 +59,7 @@ MicroLink
 - [x] `status` stack headroom: every task keeps > 1 KB after WiFi + Tailscale have connected (connected, 14 peers: main 5928, pl_ts 3608, pl_wifi 3680, console 3436, sys_evt 2056, tiT 1808).
 - [x] Reachable over the tailnet: a peer pings the 100.x address, 10/10 replies (~9 ms after path setup).
 - [x] After a reboot, rejoins WiFi and Tailscale with the stored node key, no login (connected ~11 s after boot).
-- [ ] Internal heap: ~96 KB free while connected; minimum ~54 KB after start-up, ~43 KB after routing phone traffic. Watch it over the soak.
+- [ ] Internal heap: ~96 KB free while connected; minimum ~54 KB after start-up, ~43 KB after routing phone traffic. Watch it over the soak. (After moving TLS buffers to PSRAM, 806968a: 126 KB free, minimum 92 KB. With the web server, phase 5: ~111 KB free, minimum ~71 KB after the API test runs.)
 - [ ] Seen once: after the console `reboot` command, the USB serial link stopped answering (console and esptool) while the firmware kept running (LED solid); unplugging fixed it. An earlier `reboot` was fine. Repeat a few times; if it recurs, investigate the restart path (USB Serial/JTAG driver state).
 - [ ] MicroLink logs `DISCO PONG for <peer> from an address we did not ping, ignoring` in bursts every ~60 s for one peer (an OPNsense router on the same LAN). Harmless but noisy; candidate for a log-level patch upstream.
 - [ ] 24 h soak: no reboots, heap minimum (`status`) stable.
@@ -82,3 +82,35 @@ Forwarding guard
 - [x] Normal traffic is not caught: `Forwarding guard: 0 packets dropped` after boot and the tests above.
 - [x] Subnet route and exit node still work from an off-LAN client (phone on cellular) with the guard in place.
 - [x] A LAN host that routes a tailnet address via the device is dropped (3 pings → no replies, `3 packets dropped`): on a Mac on the LAN, `sudo route -n add -host <tailnet peer IP> <device LAN IP>`, `ping` it: no replies, `status` counts drops, the log shows `Dropped a packet from <LAN host> to <peer>`; then `sudo route -n delete -host <tailnet peer IP>`.
+
+## Phase 5: web server, API and UI
+
+Tested from a Mac on the same LAN (192.168.7.x) and over the tailnet, with a scripted API test
+(34 checks) run against both addresses, plus the UI in Chrome.
+
+Server and checks
+- [x] `GET /` serves the gzipped UI; security headers present; `If-None-Match` gives 304.
+- [x] Reachable on the LAN address, the tailnet IPv4 and the tailnet IPv6 address.
+- [x] Host check: a foreign name and a rebinding-style name (`deadbeef.cafe`) get 421; the hostname works; a MagicDNS FQDN works after adding it to `web.extra_hosts`; the LAN IP as Host on a tailnet connection gets 421.
+- [x] CSRF: POST without `X-PilotLight`, or with `text/plain`, gets 403; DELETE without the header gets 403.
+- [x] Sessions: wrong password 401; login ~0.65 s; token works; logout kills it; a reboot logs everyone out.
+- [x] Rate limit: 6 wrong logins pass as 401, the 7th gets 429 with `Retry-After`; the right password is also refused while locked; fine after the wait.
+- [x] `web.lan` off: a LAN connection is reset before any HTTP (tailnet still works); on again: LAN works. Both off: 422.
+- [x] Admin password is never in the log ring (checked via `/api/logs`); `password reset` on the console prints a new one and ends sessions.
+
+API
+- [x] status (tailnet IPv4/IPv6, peers with online/direct, uplink, heap, firmware), settings GET redacted, PATCH no-op / 422 with field path / LED live, export redacted, export with secrets needs the password, import of an unchanged export is a no-op, logs, WiFi scan (7 networks, tailnet stayed up), ping (gateway, and a tailnet peer), TCP (by name to controlplane.tailscale.com:443; a closed port times out with a reason), coredump info.
+- [ ] Coredump download/delete with a real crash present (provoke one with a debug build).
+- [ ] Reboot and factory reset from the UI (factory reset erases the Tailscale key: the device must be removed and re-added in the admin console).
+- [ ] WiFi change from the UI (reconnect while the page is open over the tailnet).
+- [ ] Settings import from a file exported on another device.
+
+UI
+- [x] Login page, Status page (flame lit when connected, flickering while registering after a reboot), WiFi page, Logs page (streaming, colours by level), in Chrome on macOS (dark scheme).
+- [ ] Every settings page saves and shows field errors from a 422.
+- [ ] Phone browser, narrow layout (section list becomes a scrolling bar at <760 px).
+- [ ] Light colour scheme.
+
+Resources
+- [x] Stack headroom after the API test runs: httpd 5.4 KB of 8 KB, lwIP thread 2.3 KB (raised to 4 KB stack), others unchanged.
+- [x] Firmware image 1.17 MB (67 % of a slot free).

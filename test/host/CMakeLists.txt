@@ -46,7 +46,13 @@ set(PL_CORE_SRCS
   ${PL_CORE}/src/pl_errors.c
   ${PL_CORE}/src/pl_text.c
   ${PL_CORE}/src/pl_routes.c
-  ${PL_CORE}/src/pl_settings_schema.c)
+  ${PL_CORE}/src/pl_settings_schema.c
+  ${PL_CORE}/src/pl_ipaddr.c
+  ${PL_CORE}/src/pl_webcheck.c
+  ${PL_CORE}/src/pl_ratelimit.c
+  ${PL_CORE}/src/pl_session.c
+  ${PL_CORE}/src/pl_logring.c
+  ${PL_CORE}/src/pl_password.c)
 add_library(pl_core STATIC ${PL_CORE_SRCS})
 target_link_libraries(pl_core PUBLIC ml_routes cjson m)
 
@@ -63,3 +69,4 @@ pl_add_test(backoff test_backoff.c ${PL_CORE}/src/pl_backoff.c)
 pl_add_test(text test_text.c)
 pl_add_test(routes test_routes.c)
 pl_add_test(settings test_settings.c)
+pl_add_test(web test_web.c)

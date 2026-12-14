@@ -226,6 +226,32 @@ esp_err_t pl_settings_patch(const cJSON *patch, pl_errors_t *errs, unsigned *cha
     return err;
 }
 
+esp_err_t pl_settings_import_doc(const cJSON *doc, pl_errors_t *errs, unsigned *changes) {
+    unsigned bits = 0;
+    if (changes) *changes = 0;
+    pl_settings_t *next = malloc(sizeof(*next));
+    if (!next) return ESP_ERR_NO_MEM;
+    esp_err_t err = ESP_OK;
+    lock();
+    if (!pl_settings_import(&s_cur, &s_defaults, doc, next, errs)) {
+        err = ESP_ERR_INVALID_ARG;
+    } else if ((bits = pl_settings_diff(&s_cur, next)) != 0) {
+        err = write_key(KEY_CUR, next);
+        if (err == ESP_OK) {
+            s_cur = *next;
+            s_source = PL_SETTINGS_SRC_STORED;
+        } else {
+            bits = 0;
+        }
+    }
+    unlock();
+    memset(next, 0, sizeof(*next));
+    free(next);
+    if (changes) *changes = bits;
+    post_changed(bits);
+    return err;
+}
+
 esp_err_t pl_settings_set(const pl_settings_t *s) {
     pl_errors_t *e = malloc(sizeof(*e));
     if (!e) return ESP_ERR_NO_MEM;
@@ -260,6 +286,31 @@ esp_err_t pl_settings_lkg_get(pl_settings_t *out) {
 
 esp_err_t pl_settings_lkg_save(const pl_settings_t *s) {
     return write_key(KEY_LKG, s);
+}
+
+esp_err_t pl_settings_factory_reset(void) {
+    if (!s_nvs_ok) return ESP_ERR_INVALID_STATE;
+    /* ours, then MicroLink's (node key, peer cache, its own config UI) */
+    static const char *const namespaces[] = { NS, "pl_sys", "microlink", "ml_peers", "ml_config" };
+    esp_err_t first_err = ESP_OK;
+    lock();
+    for (size_t i = 0; i < sizeof(namespaces) / sizeof(namespaces[0]); i++) {
+        nvs_handle_t h;
+        esp_err_t err = nvs_open(namespaces[i], NVS_READWRITE, &h);
+        if (err == ESP_OK) {
+            err = nvs_erase_all(h);
+            if (err == ESP_OK) err = nvs_commit(h);
+            nvs_close(h);
+        }
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "Factory reset: erasing \"%s\": %s", namespaces[i], esp_err_to_name(err));
+            if (first_err == ESP_OK) first_err = err;
+        }
+    }
+    s_cur = s_defaults;
+    s_source = PL_SETTINGS_SRC_DEFAULTS;
+    unlock();
+    return first_err;
 }
 
 esp_err_t pl_settings_erase_all(void) {

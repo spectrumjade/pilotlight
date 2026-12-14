@@ -1,0 +1,63 @@
+#include "pl_logring.h"
+#include <string.h>
+
+/* Record: u8 len, then len bytes of text (no NUL). seq is implicit: records
+ * are consecutive from first_seq. */
+
+void pl_logring_init(pl_logring_t *r, void *mem, size_t size) {
+    memset(r, 0, sizeof(*r));
+    r->buf = mem;
+    r->size = size;
+    r->first_seq = r->next_seq = 1;
+}
+
+static uint8_t byte_at(const pl_logring_t *r, size_t off) { return r->buf[(r->head + off) % r->size]; }
+
+static void drop_oldest(pl_logring_t *r) {
+    size_t rec = 1 + byte_at(r, 0);
+    r->head = (r->head + rec) % r->size;
+    r->used -= rec;
+    r->first_seq++;
+}
+
+void pl_logring_push(pl_logring_t *r, const char *line, size_t len) {
+    if (!r->buf || r->size < PL_LOGRING_LINE_MAX + 1) return;
+    char clean[PL_LOGRING_LINE_MAX];
+    size_t n = 0;
+    for (size_t i = 0; i < len && n < sizeof(clean); i++) {
+        char c = line[i];
+        if (c == 0x1b && i + 1 < len && line[i + 1] == '[') {      /* ESC [ ... final byte */
+            i += 2;
+            while (i < len && !(line[i] >= 0x40 && line[i] <= 0x7e)) i++;
+            continue;
+        }
+        if (c == '\r' || c == '\n') continue;
+        clean[n++] = c;
+    }
+    if (n == 0) return;
+    while (r->size - r->used < 1 + n) drop_oldest(r);
+    size_t w = (r->head + r->used) % r->size;
+    r->buf[w] = (uint8_t)n;
+    for (size_t i = 0; i < n; i++) r->buf[(w + 1 + i) % r->size] = (uint8_t)clean[i];
+    r->used += 1 + n;
+    r->next_seq++;
+}
+
+int pl_logring_read(const pl_logring_t *r, uint32_t after, pl_logring_cb_t cb, void *ctx) {
+    char text[PL_LOGRING_LINE_MAX + 1];
+    size_t off = 0;
+    uint32_t seq = r->first_seq;
+    int visited = 0;
+    while (off < r->used) {
+        size_t n = byte_at(r, off);
+        if ((int32_t)(seq - after) > 0) {
+            for (size_t i = 0; i < n; i++) text[i] = (char)byte_at(r, off + 1 + i);
+            text[n] = '\0';
+            visited++;
+            if (!cb(ctx, seq, text)) break;
+        }
+        off += 1 + n;
+        seq++;
+    }
+    return visited;
+}

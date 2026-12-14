@@ -87,6 +87,18 @@ pl_uplink_t *pl_uplink_wifi_get(void);
  * reconnect from the highest-priority network. */
 void pl_uplink_wifi_reconfigure(const pl_settings_t *s);
 
+typedef struct {
+    char ssid[33];
+    int8_t rssi;
+    uint8_t channel;
+    const char *auth;      /* "open", "wpa2", "wpa2/wpa3", ... */
+} pl_wifi_scan_entry_t;
+
+/* Scan for networks (blocks a few seconds). One entry per SSID, strongest
+ * first as the driver sorts them. Returns the count, or -1 if the radio
+ * couldn't scan (e.g. busy connecting). */
+int pl_uplink_wifi_scan(pl_wifi_scan_entry_t *out, int max);
+
 /* Hostname for DHCP, taken from the next lease renewal on. */
 void pl_uplink_wifi_set_hostname(const char *hostname);
 

@@ -1,0 +1,207 @@
+/*
+ * Admin password, sessions and the login rate limiter (docs/DESIGN.md 5.2).
+ *
+ * The password is stored as PBKDF2-HMAC-SHA256 (random 16-byte salt) in NVS
+ * pl_sys/auth. A first boot generates one and prints it on the serial
+ * console with printf, never ESP_LOG, so it doesn't reach the log ring that
+ * the API serves. Sessions and limiter state live in RAM only.
+ */
+#include <stdio.h>
+#include <string.h>
+#include "esp_log.h"
+#include "esp_random.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "mbedtls/md.h"
+#include "mbedtls/pkcs5.h"
+#include "nvs.h"
+#include "pl_password.h"
+#include "pl_ratelimit.h"
+#include "pl_web.h"
+#include "pl_web_internal.h"
+
+static const char *TAG = "pl_web";
+
+#define NS          "pl_sys"
+#define KEY         "auth"
+#define ITERATIONS  10000          /* a login takes ~0.65 s on the ESP32-S3 */
+#define PW_MIN      10
+#define PW_MAX      64
+
+typedef struct {
+    uint8_t version;               /* 1 */
+    uint8_t reserved[3];
+    uint32_t iterations;
+    uint8_t salt[16];
+    uint8_t hash[32];
+} auth_rec_t;
+
+static SemaphoreHandle_t s_lock;
+static auth_rec_t s_rec;
+static bool s_have_rec;
+static bool s_nvs_ok;
+static pl_sessions_t s_sessions;
+static pl_ratelimit_t s_rl;
+
+static void lock(void) { xSemaphoreTake(s_lock, portMAX_DELAY); }
+static void unlock(void) { xSemaphoreGive(s_lock); }
+
+static void fill_random(void *buf, size_t len) { esp_fill_random(buf, len); }
+
+static bool derive(const char *pw, const uint8_t salt[16], uint32_t iters, uint8_t out[32]) {
+    int64_t t0 = esp_timer_get_time();
+    int rc = mbedtls_pkcs5_pbkdf2_hmac_ext(MBEDTLS_MD_SHA256, (const unsigned char *)pw, strlen(pw), salt, 16,
+                                           iters, 32, out);
+    ESP_LOGD(TAG, "PBKDF2 (%lu iterations): %lld ms", (unsigned long)iters, (esp_timer_get_time() - t0) / 1000);
+    return rc == 0;
+}
+
+static esp_err_t store(const auth_rec_t *rec) {
+    if (!s_nvs_ok) return ESP_OK;               /* RAM only this boot */
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    err = nvs_set_blob(h, KEY, rec, sizeof(*rec));
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    return err;
+}
+
+/* Hash pw into a new record and store it. Caller holds the lock. */
+static esp_err_t set_locked(const char *pw) {
+    auth_rec_t rec = { .version = 1, .iterations = ITERATIONS };
+    esp_fill_random(rec.salt, sizeof(rec.salt));
+    if (!derive(pw, rec.salt, rec.iterations, rec.hash)) return ESP_FAIL;
+    esp_err_t err = store(&rec);
+    if (err == ESP_OK) {
+        s_rec = rec;
+        s_have_rec = true;
+    }
+    memset(&rec, 0, sizeof(rec));
+    return err;
+}
+
+static void print_password(const char *pw, const char *why) {
+    /* printf, not ESP_LOG: stays out of the log ring */
+    printf("\n"
+           "==============================================================\n"
+           "  %s\n"
+           "  Web admin password:  %s\n"
+           "  It is shown only now. Change it in the web UI (Settings >\n"
+           "  Password); 'password reset' on this console makes a new one.\n"
+           "==============================================================\n\n",
+           why, pw);
+    fflush(stdout);
+}
+
+static esp_err_t generate_and_print(const char *why) {
+    char pw[PL_WEB_PASSWORD_LEN + 1];
+    pl_password_generate(pw, PL_WEB_PASSWORD_LEN, fill_random);
+    lock();
+    esp_err_t err = set_locked(pw);
+    pl_sessions_end_all_except(&s_sessions, -1);
+    unlock();
+    if (err == ESP_OK) print_password(pw, why);
+    memset(pw, 0, sizeof(pw));
+    return err;
+}
+
+esp_err_t pl_web_auth_init(bool nvs_ok) {
+    if (!s_lock) s_lock = xSemaphoreCreateMutex();
+    if (!s_lock) return ESP_ERR_NO_MEM;
+    s_nvs_ok = nvs_ok;
+    pl_sessions_init(&s_sessions);
+    pl_rl_init(&s_rl);
+    if (nvs_ok) {
+        nvs_handle_t h;
+        size_t len = sizeof(s_rec);
+        esp_err_t err = nvs_open(NS, NVS_READONLY, &h);
+        if (err == ESP_OK) {
+            err = nvs_get_blob(h, KEY, &s_rec, &len);
+            nvs_close(h);
+        }
+        if (err == ESP_OK && len == sizeof(s_rec) && s_rec.version == 1 && s_rec.iterations > 0) {
+            s_have_rec = true;
+            return ESP_OK;
+        }
+        if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
+            ESP_LOGE(TAG, "Reading the admin password: %s; making a new one", esp_err_to_name(err));
+        }
+        return generate_and_print("First start: a web admin password was generated.");
+    }
+    ESP_LOGW(TAG, "No NVS: the admin password lasts until the next reboot");
+    return generate_and_print("Settings storage unavailable: temporary web admin password.");
+}
+
+esp_err_t pl_web_password_reset(void) {
+    if (!s_lock) return ESP_ERR_INVALID_STATE;
+    return generate_and_print("A new web admin password was generated; everyone is logged out.");
+}
+
+bool pl_web_password_verify(const char *pw) {
+    if (!pw || !s_have_rec) return false;
+    lock();
+    auth_rec_t rec = s_rec;
+    unlock();
+    uint8_t h[32];
+    bool ok = derive(pw, rec.salt, rec.iterations, h);
+    uint8_t d = 0;
+    for (int i = 0; i < 32; i++) d |= h[i] ^ rec.hash[i];
+    memset(h, 0, sizeof(h));
+    return ok && d == 0;
+}
+
+esp_err_t pl_web_password_set(const char *pw, int keep) {
+    size_t n = pw ? strlen(pw) : 0;
+    if (n < PW_MIN || n > PW_MAX) return ESP_ERR_INVALID_ARG;
+    for (size_t i = 0; i < n; i++) {
+        if ((unsigned char)pw[i] < 0x20 || pw[i] == 0x7f) return ESP_ERR_INVALID_ARG;
+    }
+    lock();
+    esp_err_t err = set_locked(pw);
+    if (err == ESP_OK) pl_sessions_end_all_except(&s_sessions, keep);
+    unlock();
+    return err;
+}
+
+const char *pl_web_login(const pl_ipaddr_t *peer, const char *pw, char token_out[PL_SESSION_HEX_LEN + 1],
+                         uint32_t *retry_s) {
+    uint32_t now = pl_web_now_s();
+    *retry_s = 0;
+    lock();
+    uint32_t wait = pl_rl_check(&s_rl, peer, now);
+    unlock();
+    if (wait) {
+        *retry_s = wait;
+        return "429 Too Many Requests";
+    }
+    bool ok = pl_web_password_verify(pw);
+    lock();
+    if (ok) {
+        pl_rl_success(&s_rl, peer);
+        uint8_t tok[PL_SESSION_TOKEN_LEN];
+        esp_fill_random(tok, sizeof(tok));
+        pl_sessions_create(&s_sessions, tok, now, token_out);
+        memset(tok, 0, sizeof(tok));
+    } else {
+        *retry_s = pl_rl_failure(&s_rl, peer, now);
+    }
+    unlock();
+    if (!ok) ESP_LOGW(TAG, "Failed login%s", *retry_s ? " (source locked out for a while)" : "");
+    return ok ? "200 OK" : "401 Unauthorized";
+}
+
+bool pl_web_session_check(const char *token, int *index) {
+    lock();
+    int i = pl_sessions_check(&s_sessions, token, pl_web_now_s());
+    unlock();
+    if (index) *index = i;
+    return i >= 0;
+}
+
+void pl_web_session_end(const char *token) {
+    lock();
+    pl_sessions_end(&s_sessions, token);
+    unlock();
+}

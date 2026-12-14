@@ -7,6 +7,12 @@ idf_component_register(
          "src/pl_text.c"
          "src/pl_routes.c"
          "src/pl_settings_schema.c"
+         "src/pl_ipaddr.c"
+         "src/pl_webcheck.c"
+         "src/pl_ratelimit.c"
+         "src/pl_session.c"
+         "src/pl_logring.c"
+         "src/pl_password.c"
     INCLUDE_DIRS "include"
     REQUIRES json microlink
 )

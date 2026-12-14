@@ -5,10 +5,10 @@ Open-source ESP-IDF firmware that turns a small ESP32-S3 board into an always-on
 someone's network (a relative's home, a small office) and reach that network remotely over your
 tailnet. The Tailscale stack is [MicroLink](https://github.com/CamM2325/microlink).
 
-**Status: early development.** The design is in [docs/DESIGN.md](docs/DESIGN.md). The web UI
-doesn't exist yet: for now a device is set up over its USB serial console (below). Settings
-changes apply at once (WiFi reconnects, Tailscale restarts); there is no automatic undo for a
-bad change yet, so keep the USB cable handy.
+**Status: early development.** The design is in [docs/DESIGN.md](docs/DESIGN.md). A new device
+gets its first WiFi network over the USB serial console; after that everything is in the web
+UI. Settings changes apply at once (WiFi reconnects, Tailscale restarts); there is no automatic
+undo for a bad change yet, and no firmware update over the network, so keep the USB cable handy.
 
 ## Building
 
@@ -33,10 +33,12 @@ To build exactly as CI does (pinned `espressif/idf:v5.5.6` container, needs Dock
 tools/ci_build.sh
 ```
 
-## First setup (serial console, until the web UI arrives)
+## First setup
 
 Connect the board over USB and open the console (`idf.py -p <port> monitor`, or any serial
-terminal). Type `help` for the commands. Settings are JSON, changed with merge-patches:
+terminal). On its first start the device prints a **web admin password** once, in a banner; note
+it. (Missed it? `password reset` on the console prints a new one.) Then give it a WiFi network;
+settings are JSON, changed with merge-patches (`help` lists the commands):
 
 ```text
 > set {"wifi":{"networks":[{"ssid":"HomeWiFi","password":"..."}]}}
@@ -50,6 +52,22 @@ Without an auth key the device prints a login URL on the console instead; open i
 device to your tailnet. Advertised routes and the exit node still need approving in the
 Tailscale admin console (or an `autoApprovers` policy). `settings` shows the current settings with
 secrets hidden. Up to 8 WiFi networks can be listed; they are tried in order.
+
+## Web UI
+
+Open `http://<device address>/` from the same network, or `http://<tailnet address>/` (or the
+device's MagicDNS name) from your tailnet, and log in with the admin password. It shows the
+connection state, peers and network, and has every setting, a WiFi scan, ping and TCP tests,
+the device log, crash reports, backup/restore of the settings, and restart / factory reset.
+
+Plain HTTP on purpose: over the tailnet the traffic is already encrypted by WireGuard, and on the
+LAN the login uses a session token rather than sending the password with each request. Requests
+must name the device by its address, hostname or a name listed under *Web access* (protection
+against DNS rebinding). The short MagicDNS name is the hostname and works as is; the full
+`<host>.<tailnet>.ts.net` name works once added there.
+
+The console stays useful: `password reset` for a lost password, `factory-reset yes` to start
+over.
 
 ## Host tests
 

@@ -1,0 +1,133 @@
+/* Pilot Light admin UI. One accent: the blue of a gas pilot flame. */
+:root {
+  --bg: #e9edf1;          /* appliance enamel */
+  --panel: #ffffff;
+  --ink: #18202b;
+  --muted: #5a6573;
+  --line: #d3d9e0;
+  --flame: #1d5bf0;       /* pilot flame blue */
+  --flame-core: #7fb0ff;
+  --tip: #d98a06;         /* flame tip: warnings */
+  --bad: #c2362a;
+  --good-bg: #e6eeff;
+  --warn-bg: #fdf3df;
+  --bad-bg: #fbe8e6;
+  --r: 6px;
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141922; --panel: #1c2230; --ink: #e3e8ef; --muted: #98a3b3; --line: #2e3646;
+    --flame: #5b8cff; --flame-core: #b5ceff; --tip: #f0a92e; --bad: #ff7466;
+    --good-bg: #1d2a48; --warn-bg: #3a2e17; --bad-bg: #3d1f1d;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: var(--flame); }
+.boot { padding: 2rem; color: var(--muted); }
+
+/* layout: section list on the left, content column */
+.shell { display: grid; grid-template-columns: 13rem minmax(0, 1fr); min-height: 100vh; }
+.side { padding: 1.25rem 0.75rem; border-right: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: .5rem; font-weight: 650; font-size: 1.05rem; padding: 0 .5rem 1rem; }
+.brand svg { width: 18px; height: 24px; }
+.side nav a { display: block; padding: .3rem .5rem; border-radius: var(--r); color: var(--ink); text-decoration: none; }
+.side nav a.sub { padding-left: 1.25rem; color: var(--muted); font-size: .93rem; }
+.side nav a[aria-current="page"] { background: var(--good-bg); color: var(--flame); }
+.side nav a:hover { background: var(--panel); }
+.side nav .group { padding: .7rem .5rem .1rem; color: var(--muted); font-size: .85rem; }
+main { padding: 1.5rem 2rem 4rem; max-width: 52rem; }
+h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 1rem; font-weight: 650; letter-spacing: -0.01em; }
+h2 { font-size: 1.1rem; margin: 1.75rem 0 .5rem; font-weight: 620; }
+p.lede { color: var(--muted); margin: -.5rem 0 1.25rem; max-width: 38rem; }
+@media (max-width: 760px) {
+  .shell { grid-template-columns: 1fr; }
+  .side { border-right: 0; border-bottom: 1px solid var(--line); padding: .75rem; }
+  .side nav { display: flex; overflow-x: auto; gap: .25rem; }
+  .side nav a, .side nav a.sub { white-space: nowrap; padding: .3rem .6rem; }
+  .side nav .group { display: none; }
+  .brand { padding-bottom: .5rem; }
+  main { padding: 1rem; }
+}
+
+/* status hero: the flame */
+.hero { display: flex; gap: 1.25rem; align-items: center; margin-bottom: 1.5rem; }
+.flame { width: 46px; height: 62px; flex: none; }
+.flame .outer { fill: var(--flame); }
+.flame .inner { fill: var(--flame-core); }
+.flame.out .outer { fill: none; stroke: var(--line); stroke-width: 3; }
+.flame.out .inner { fill: none; }
+.flame.flicker { animation: flicker 1.1s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes flicker { 0%,100% { transform: scale(1, 1); opacity: 1; } 40% { transform: scale(.9, .8); opacity: .7; } 70% { transform: scale(1.03, .95); opacity: .9; } }
+@media (prefers-reduced-motion: reduce) { .flame.flicker { animation: none; opacity: .6; } }
+.hero h1 { margin: 0; }
+.hero p { margin: .15rem 0 0; color: var(--muted); }
+
+/* panels, facts */
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 1rem 1.25rem; margin-bottom: 1rem; }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1.25rem; margin: 0; }
+dl.facts dt { color: var(--muted); }
+dl.facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; color: var(--muted); }
+.dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; background: var(--line); margin-right: .4rem; }
+.dot.on { background: var(--flame); }
+.muted { color: var(--muted); }
+code, .mono, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .88em; }
+
+/* notices */
+.note { border-radius: var(--r); padding: .65rem .9rem; margin: 0 0 1rem; }
+.note.info { background: var(--good-bg); }
+.note.warn { background: var(--warn-bg); }
+.note.bad { background: var(--bad-bg); color: var(--ink); }
+.note.bad strong, .err { color: var(--bad); }
+
+/* forms */
+form { max-width: 38rem; }
+.field { margin-bottom: 1rem; }
+.field > label { display: block; }
+.field .lt { display: block; font-weight: 560; margin-bottom: .25rem; }
+.field .help { color: var(--muted); font-size: .9rem; margin-top: .2rem; }
+.field .err { font-size: .9rem; margin-top: .2rem; }
+input[type=text], input[type=password], input[type=number], select, textarea {
+  width: 100%; font: inherit; color: inherit; background: var(--panel);
+  border: 1px solid var(--line); border-radius: var(--r); padding: .45rem .6rem;
+}
+textarea { min-height: 5.5rem; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9rem; }
+input.bad, textarea.bad, select.bad { border-color: var(--bad); }
+.check { display: flex; gap: .5rem; align-items: flex-start; margin-bottom: .8rem; }
+.check input { margin-top: .3rem; }
+.row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.row > .grow { flex: 1 1 12rem; align-self: flex-start; }
+button {
+  font: inherit; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel);
+  color: var(--ink); padding: .45rem .9rem; cursor: pointer;
+}
+button.primary { background: var(--flame); border-color: var(--flame); color: #fff; font-weight: 560; }
+button.danger { border-color: var(--bad); color: var(--bad); }
+button.small { padding: .15rem .5rem; font-size: .88rem; }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--flame); outline-offset: 2px; }
+.actions { display: flex; gap: .6rem; align-items: center; margin-top: 1.25rem; }
+.saved { color: var(--flame); }
+
+/* WiFi network list */
+.net { border: 1px solid var(--line); border-radius: var(--r); padding: .75rem .9rem; margin-bottom: .6rem; background: var(--panel); }
+.net .head { display: flex; gap: .5rem; align-items: center; margin-bottom: .5rem; }
+.net .head strong { flex: 1; }
+.scan li { display: flex; gap: .75rem; align-items: center; padding: .25rem 0; }
+.scan ul { list-style: none; padding: 0; margin: .5rem 0; }
+
+/* logs */
+pre.log { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: .75rem;
+  height: 60vh; overflow: auto; white-space: pre-wrap; word-break: break-all; margin: 0; }
+.log .E { color: var(--bad); }
+.log .W { color: var(--tip); }
+
+/* login */
+.login { max-width: 22rem; margin: 12vh auto; padding: 0 1rem; }
+.login .flame { width: 34px; height: 46px; margin-bottom: .75rem; }

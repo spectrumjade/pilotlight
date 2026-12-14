@@ -1,0 +1,10 @@
+# Vendored for the web UI (no build step). Update: download the npm tarball,
+# check its integrity hash, copy the file, and rewrite hooks.mjs's import
+# of "preact" to "./preact.mjs". SHA-256 of the files as committed:
+preact 11.3.0  npm preact-11.3.0.tgz  dist/preact.mjs  (MIT)
+preact 11.3.0  npm preact-11.3.0.tgz  hooks/dist/hooks.mjs, import path rewritten  (MIT)
+htm 3.1.1      npm htm-3.1.1.tgz      dist/htm.mjs  (Apache-2.0)
+
+948b322c19f2fe6f0e9a8ba7f893fe5336666f2c731809f108dcefe4f8b84911  preact.mjs
+91913b8fb8216675f66473362cb58359090f90d0e2bf8f1596aa07f2f6e2501a  hooks.mjs
+ab33dd3f38059b9be4d5f5350128eefb2356639c4e0bbe9d9e8b3ba75847e9e4  htm.mjs
