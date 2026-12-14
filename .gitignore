@@ -1,0 +1,29 @@
+# ESP-IDF build output
+build/
+build-*/
+sdkconfig
+sdkconfig.old
+managed_components/
+
+# Host tests
+build-host/
+
+# Local credentials / overrides: never commit
+sdkconfig.credentials
+sdkconfig.local
+*.local
+.env
+secrets.*
+
+# Firmware binaries and dumps
+*.bin
+*.elf
+*.map
+coredump*
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+.cache/
+compile_commands.json

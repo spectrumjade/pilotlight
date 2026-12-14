@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned ESP-IDF release (docs/DESIGN.md section 1). Change here and in the README together.
+  IDF_VERSION: v5.5.6
+
+jobs:
+  host-tests:
+    name: Host unit tests (ASan/UBSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: Configure
+        run: cmake -S test/host -B build-host
+      - name: Build
+        run: cmake --build build-host -j
+      - name: Test
+        run: ctest --test-dir build-host --output-on-failure
+
+  firmware:
+    name: Firmware (esp32s3, ESP-IDF v5.5.6)
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+          fetch-depth: 0   # git describe gives the firmware version
+      - name: Build (includes the 85%-of-slot size check)
+        shell: bash
+        run: |
+          git config --global --add safe.directory '*'
+          . "$IDF_PATH/export.sh" >/dev/null
+          idf.py set-target esp32s3
+          idf.py build
+      - name: Size report
+        if: success()
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" >/dev/null
+          {
+            echo "### Firmware size (esp32s3, ESP-IDF ${IDF_VERSION})"
+            echo '```'
+            python tools/check_app_size.py --bin build/pilotlight.bin --partitions partitions.csv --slot ota_0 --limit-percent 85
+            idf.py size | tail -n 25
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload firmware
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pilotlight-esp32s3
+          path: |
+            build/pilotlight.bin
+            build/pilotlight.elf
+            build/bootloader/bootloader.bin
+            build/partition_table/partition-table.bin
+            build/ota_data_initial.bin
+            build/flash_args
+          retention-days: 14

@@ -1,0 +1,85 @@
+# Pilot Light sdkconfig defaults (ESP32-S3, Seeed XIAO ESP32-S3).
+#
+# Build-time defaults only. Runtime settings (WiFi, Tailscale, routes, ...) are
+# configured through the web UI and stored in NVS. NEVER put credentials here.
+# A git-ignored `sdkconfig.local` may hold developer overrides; see README.
+
+CONFIG_IDF_TARGET="esp32s3"
+
+# --- Flash, PSRAM, partitions ------------------------------------------------
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x8000
+
+# --- OTA: bootloader rollback, our own (stricter) confirm --------------------
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# MicroLink's built-in confirm-on-CONNECTED is replaced by pl_ota (DESIGN 6.3)
+# CONFIG_ML_OTA_ROLLBACK is not set
+
+# --- Console: native USB Serial/JTAG (also carries Improv-serial) ------------
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# --- Robustness: watchdogs, brownout, panic, coredump -------------------------
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+# Extended for TLS handshakes (as in MicroLink's examples)
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=30
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_INT_WDT=y
+CONFIG_ESP_BROWNOUT_DET=y
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+CONFIG_ESP_COREDUMP_CHECKSUM_CRC32=y
+
+# --- CPU / FreeRTOS / compiler -------------------------------------------------
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_FREERTOS_HZ=1000
+CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=4096
+# -Os; MicroLink builds its crypto at -O2 regardless
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# --- lwIP: MicroLink needs, plus dual stack and forwarding --------------------
+CONFIG_LWIP_MAX_SOCKETS=16
+CONFIG_LWIP_SO_RCVBUF=y
+CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=64
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=32768
+CONFIG_LWIP_TCP_WND_DEFAULT=32768
+CONFIG_LWIP_IPV6=y
+CONFIG_LWIP_IPV6_AUTOCONFIG=y
+# MicroLink implements lwip_hook_ip6_input() for NAT66
+CONFIG_LWIP_HOOK_IP6_INPUT_DEFAULT=y
+
+# --- mbedTLS (MicroLink's Noise needs ChaCha20-Poly1305 and HKDF) -------------
+CONFIG_MBEDTLS_CHACHA20_C=y
+CONFIG_MBEDTLS_POLY1305_C=y
+CONFIG_MBEDTLS_CHACHAPOLY_C=y
+CONFIG_MBEDTLS_HKDF_C=y
+CONFIG_MBEDTLS_SSL_PROTO_TLS1_2=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+
+# --- WiFi: low-latency tuning from MicroLink's examples -----------------------
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=10
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
+CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n
+CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=n
+
+# --- HTTP server: room for Authorization: Bearer + Host headers ---------------
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+
+# --- MicroLink ------------------------------------------------------------------
+CONFIG_ML_SUBNET_ROUTER=y
+CONFIG_ML_ROUTER_IPV6=y
+CONFIG_ML_ADVERTISE_ROUTES=""
+CONFIG_ML_MAX_PEERS=64
+# Pilot Light has its own settings and web server; keep MicroLink's off
+# CONFIG_ML_ENABLE_CONFIG_HTTPD is not set
+CONFIG_ML_PRIORITY_PEER_IP=""
+
+# --- Logging ---------------------------------------------------------------------
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y

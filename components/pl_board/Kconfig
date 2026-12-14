@@ -1,0 +1,14 @@
+menu "Pilot Light board"
+
+    choice PL_BOARD
+        prompt "Board"
+        default PL_BOARD_XIAO_ESP32S3
+        help
+            Board definition: status LED, BOOT button and available uplinks.
+            Add a board by adding src/boards/<name>.c and an entry here.
+
+        config PL_BOARD_XIAO_ESP32S3
+            bool "Seeed XIAO ESP32-S3 (8 MB flash, 8 MB octal PSRAM)"
+    endchoice
+
+endmenu
