@@ -15,8 +15,8 @@ Flash: `idf.py -p <port> flash monitor` (ESP-IDF v5.5.6).
 - [x] Boot banner shows the version, `Board: Seeed XIAO ESP32-S3`, running slot `ota_0`, and a reset reason.
 - [x] `PSRAM: 8388608 bytes` (octal PSRAM detected at 80 MHz, no PSRAM errors in the boot log).
 - [x] Partition table in the boot log matches `partitions.csv` (nvs 64K, otadata, phy_init, nvs_keys, ota_0/ota_1 3584K, coredump 128K).
-- [ ] The user LED (orange, GPIO21) works and is active-low. (From phase 3 the pattern follows the status: see below.)
-- [ ] Pressing / releasing BOOT logs `BOOT button pressed` / `released`.
+- [x] The user LED (orange, GPIO21) works and is active-low. (From phase 3 the pattern follows the status: see below.)
+- [x] Pressing / releasing BOOT logs `BOOT button pressed` / `released`.
 - [ ] Holding BOOT while pressing RESET still enters the ROM download mode (strapping unaffected).
 - [ ] No brownout or task-watchdog messages during 10 minutes of running.
 
@@ -49,15 +49,17 @@ MicroLink
 - [x] No auth key: after WiFi is up, the log prints `Log in to add this device to your tailnet: https://login.tailscale.com/...`; opening it adds the device; state goes to `connected`.
 - [ ] With an auth key (`set {"tailscale":{"auth_key":"tskey-auth-..."}}`): joins without interaction; `status` shows the 100.x address and peers.
 - [ ] A revoked/expired key logs `auth failed` with the hint.
-- [ ] LED: fast blink without uplink, slow blink while Tailscale connects, solid when connected.
-- [ ] Subnet route: `set {"routing":{"subnet_routes":["<lan>/24"]}}` + `reboot`; the admin console shows the route; once approved, a tailnet client reaches a LAN host.
-- [ ] Exit node: `set {"routing":{"exit_node":true}}` + `reboot`; offered in the admin console; once approved, a client using it browses with the LAN's public IP.
-- [ ] Bad route `192.168.1.1/24` is rejected with `did you mean 192.168.1.0/24?`.
+- [ ] LED: fast blink without uplink, slow blink while Tailscale connects, solid when connected. (Solid when connected: confirmed. Blink patterns: not yet watched.)
+- [x] Subnet route: `set {"routing":{"subnet_routes":["<lan>/24"]}}` + `reboot`; the admin console shows the route; once approved, a tailnet client reaches a LAN host. (Phone on cellular loaded the router page at 192.168.7.1.)
+- [x] Exit node: `set {"routing":{"exit_node":true}}` + `reboot`; offered in the admin console; once approved, a client using it browses with the LAN's public IP. (Phone on cellular showed the home IP; MicroLink advertises ::/0 too and forwards IPv6 via NAT66.)
+- [x] Bad route `192.168.1.1/24` is rejected with `did you mean 192.168.1.0/24?`.
 - [ ] Router reboots (DHCP may give a new address): `Network changed: rebinding MicroLink`, the tailnet address keeps working without a device reboot.
 - [ ] Headscale: `ctrl_host` + `ctrl_noise_key` set; joins the Headscale server.
 - [ ] `max_peers` and `priority_peer` honoured on a tailnet with more peers than the limit.
 - [x] `status` stack headroom: every task keeps > 1 KB after WiFi + Tailscale have connected (connected, 14 peers: main 5928, pl_ts 3608, pl_wifi 3680, console 3436, sys_evt 2056, tiT 1808).
 - [x] Reachable over the tailnet: a peer pings the 100.x address, 10/10 replies (~9 ms after path setup).
 - [x] After a reboot, rejoins WiFi and Tailscale with the stored node key, no login (connected ~11 s after boot).
-- [ ] Internal heap: ~96 KB free while connected, minimum ~54 KB after start-up. Watch it over the soak.
+- [ ] Internal heap: ~96 KB free while connected; minimum ~54 KB after start-up, ~43 KB after routing phone traffic. Watch it over the soak.
+- [ ] Seen once: after the console `reboot` command, the USB serial link stopped answering (console and esptool) while the firmware kept running (LED solid); unplugging fixed it. An earlier `reboot` was fine. Repeat a few times; if it recurs, investigate the restart path (USB Serial/JTAG driver state).
+- [ ] MicroLink logs `DISCO PONG for <peer> from an address we did not ping, ignoring` in bursts every ~60 s for one peer (an OPNsense router on the same LAN). Harmless but noisy; candidate for a log-level patch upstream.
 - [ ] 24 h soak: no reboots, heap minimum (`status`) stable.
