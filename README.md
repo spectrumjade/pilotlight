@@ -83,3 +83,4 @@ cmake --build build-host && ctest --test-dir build-host --output-on-failure
 - [docs/DESIGN.md](docs/DESIGN.md): architecture, settings, API, recovery
 - [docs/MICROLINK.md](docs/MICROLINK.md): the MicroLink fork and how to update it
 - [docs/HARDWARE_TEST_CHECKLIST.md](docs/HARDWARE_TEST_CHECKLIST.md): what needs a real board
+- [docs/BACKLOG.md](docs/BACKLOG.md): enhancements planned after the initial phases
