@@ -2,8 +2,10 @@ idf_component_register(
     SRCS "src/pl_uplink.c"
          "src/pl_uplink_wifi.c"
          "src/pl_fwd_guard.c"
+         "src/pl_mdns.c"
     INCLUDE_DIRS "include"
     REQUIRES pl_core pl_settings esp_netif esp_event esp_wifi esp_timer lwip
+    PRIV_REQUIRES espressif__mdns
 )
 
 # Compile our lwIP hooks (pl_lwip_hooks.h) into the lwip component. Only

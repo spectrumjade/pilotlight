@@ -39,7 +39,7 @@ void pl_settings_defaults(pl_settings_t *s, const char *hostname) {
     s->wifi.tx_power_dbm = 0;
 
     s->tailscale.ctrl_transport = PL_CTRL_TRANSPORT_AUTO;
-    s->tailscale.max_peers = 32;
+    s->tailscale.max_peers = 64;
 
     s->web.lan = true;
     s->web.tailnet = true;

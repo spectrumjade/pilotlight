@@ -105,3 +105,12 @@ CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 # Compile every level in (+~46 KB) so the runtime device.log_level setting
 # can raise logging to debug/verbose; the default stays info.
 CONFIG_LOG_MAXIMUM_LEVEL_VERBOSE=y
+
+# mDNS (<hostname>.local): station only, buffers in PSRAM, no console commands
+CONFIG_MDNS_MAX_SERVICES=2
+CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y
+CONFIG_MDNS_TASK_CREATE_FROM_INTERNAL=y
+CONFIG_MDNS_PREDEF_NETIF_STA=y
+CONFIG_MDNS_PREDEF_NETIF_AP=n
+CONFIG_MDNS_PREDEF_NETIF_ETH=n
+CONFIG_MDNS_ENABLE_CONSOLE_CLI=n

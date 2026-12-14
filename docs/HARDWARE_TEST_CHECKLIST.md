@@ -166,3 +166,22 @@ On the board (revert window and ladder timings set to their minimums for the tes
 - [ ] Rescue AP comes on by itself after R failed starts; safe mode after R+2 (needs a crash loop: e.g. a debug build that panics after loading settings).
 - [ ] Power cut while a change is on trial: the window resumes on the next start.
 - [ ] Note: once, right after a flash and a quick USB reset, the board's USB serial stopped answering entirely (even esptool couldn't reset it) while the firmware kept running; unplugging fixed it and it didn't recur. Watch for it.
+
+## Backlog round 1 (after phase 7)
+
+UI checked against a local mock API at phone width (390 px) and desktop: no page scrolls
+sideways; tables scroll inside their panel; the section bar keeps the current page in view; the
+setup page, trial banner, recovery page and login box laid out correctly.
+
+On the board:
+- [x] MicroLink P5: status shows the MagicDNS name (`….tail1234.ts.net`) and the relay region by name ("Los Angeles"); `/api/derp-regions` lists 27 regions with names.
+- [x] Host check: the full MagicDNS name (any case, trailing dot), its first label and `<hostname>.local` get 200 without being listed under *Web access*; a foreign name and another tailnet's name get 421. The UI loads over the tailnet at `http://<name>.ts.net/`.
+- [x] mDNS: `<hostname>.local` resolves from a Mac and the page loads by that name; the web page is announced as `_http._tcp` under the hostname.
+- [x] Memory with mDNS: internal heap free ~92 KB (was ~101 KB), minimum ~57 KB; mdns task 2.3 KB of 4 KB stack left.
+- [x] Watchdog subscriptions: no watchdog trips with WiFi connected (the indefinite wait now in slices) over the run below; the loopback web self-check passes quietly.
+- [ ] Watchdog actually fires on a stuck loop (needs a debug build that blocks one of the watched tasks).
+- [ ] Web self-check restarts a device whose httpd is stuck (needs a debug build).
+- [ ] Hostname change: `.local` name and the announced service follow it without a restart.
+- [ ] Login link end to end on a fresh node (no auth key, device removed from the tailnet): button shown, Status switches to connected by itself after approval.
+- [ ] DERP region dropdown: choosing a region by name saves the right number.
+- [ ] Favicon shows in the browser tab.

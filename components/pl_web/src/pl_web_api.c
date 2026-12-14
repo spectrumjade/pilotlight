@@ -189,6 +189,21 @@ static void add_firmware(cJSON *doc) {
     if (fw) cJSON_AddItemToObject(doc, "firmware", fw);
 }
 
+#define PL_DERP_REGIONS_MAX 32
+
+/* "derp_region_name": the region's name from the DERP map, or null. */
+static void add_region_name(cJSON *t, uint16_t id) {
+    microlink_derp_region_info_t *rg = id ? calloc(PL_DERP_REGIONS_MAX, sizeof(*rg)) : NULL;
+    int n = rg ? pl_ts_get_derp_regions(rg, PL_DERP_REGIONS_MAX) : 0;
+    const char *name = NULL;
+    for (int i = 0; i < n; i++) {
+        if (rg[i].id == id) name = rg[i].name[0] ? rg[i].name : rg[i].code;
+    }
+    if (name && name[0]) cJSON_AddStringToObject(t, "derp_region_name", name);
+    else cJSON_AddNullToObject(t, "derp_region_name");
+    free(rg);
+}
+
 static void add_tailscale(cJSON *doc) {
     cJSON *t = cJSON_AddObjectToObject(doc, "tailscale");
     pl_ts_status_t *ts = malloc(sizeof(*ts));
@@ -210,7 +225,10 @@ static void add_tailscale(cJSON *doc) {
     if (ts->auth_url[0]) cJSON_AddStringToObject(t, "login_url", ts->auth_url);
     else cJSON_AddNullToObject(t, "login_url");
     cJSON_AddNumberToObject(t, "derp_region", ts->derp_region);
+    add_region_name(t, ts->derp_region);
     cJSON_AddBoolToObject(t, "derp_connected", ts->derp_connected);
+    if (ts->dns_name[0]) cJSON_AddStringToObject(t, "dns_name", ts->dns_name);
+    else cJSON_AddNullToObject(t, "dns_name");
     cJSON_AddNumberToObject(t, "connected_for_s", ts->connected_for_s);
     cJSON_AddStringToObject(t, "advertised_routes", ts->advertised_routes);
     cJSON_AddNumberToObject(t, "peer_count", ts->peer_count);
@@ -563,6 +581,28 @@ static esp_err_t h_wifi_scan(httpd_req_t *req) {
     return pl_web_send_json(req, "200 OK", doc);
 }
 
+/* The DERP map's regions, for choosing a relay region by name. Empty until
+ * Tailscale has connected once since the last start. */
+static esp_err_t h_derp_regions(httpd_req_t *req) {
+    pl_web_req_t r;
+    if (pl_web_begin(req, PL_EP_AUTH, PL_BODY_NONE, &r) != ESP_OK) return ESP_OK;
+    microlink_derp_region_info_t *rg = calloc(PL_DERP_REGIONS_MAX, sizeof(*rg));
+    int n = rg ? pl_ts_get_derp_regions(rg, PL_DERP_REGIONS_MAX) : 0;
+    cJSON *doc = cJSON_CreateObject();
+    cJSON *arr = doc ? cJSON_AddArrayToObject(doc, "regions") : NULL;
+    for (int i = 0; arr && i < n; i++) {
+        cJSON *o = cJSON_CreateObject();
+        if (!o) break;
+        cJSON_AddNumberToObject(o, "id", rg[i].id);
+        cJSON_AddStringToObject(o, "code", rg[i].code);
+        cJSON_AddStringToObject(o, "name", rg[i].name);
+        cJSON_AddBoolToObject(o, "avoid", rg[i].avoid);
+        cJSON_AddItemToArray(arr, o);
+    }
+    free(rg);
+    return pl_web_send_json(req, "200 OK", doc);
+}
+
 /* ---- diagnostics ---- */
 
 static esp_err_t h_ping(httpd_req_t *req) {
@@ -831,6 +871,7 @@ esp_err_t pl_web_api_register(httpd_handle_t h) {
         { .uri = "/api/settings/import", .method = HTTP_POST, .handler = h_settings_import },
         { .uri = "/api/password", .method = HTTP_POST, .handler = h_password },
         { .uri = "/api/wifi/scan", .method = HTTP_GET, .handler = h_wifi_scan },
+        { .uri = "/api/derp-regions", .method = HTTP_GET, .handler = h_derp_regions },
         { .uri = "/api/diag/ping", .method = HTTP_POST, .handler = h_ping },
         { .uri = "/api/diag/tcp", .method = HTTP_POST, .handler = h_tcp },
         { .uri = "/api/logs", .method = HTTP_GET, .handler = h_logs },

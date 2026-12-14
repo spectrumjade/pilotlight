@@ -50,16 +50,18 @@ once WiFi is connected. `password reset` on the console prints a new admin passw
 
 ## Web UI
 
-Open `http://<device address>/` from the same network, or `http://<tailnet address>/` (or the
-device's MagicDNS name) from your tailnet, and log in with the admin password. It shows the
+Open `http://<hostname>.local/` (or the device's address) from the same network, or its MagicDNS
+name (`http://<hostname>/`, or the full `<hostname>.<tailnet>.ts.net`) or tailnet address from
+your tailnet, and log in with the admin password. The Status page shows the full name. It shows the
 connection state, peers and network, and has every setting, a WiFi scan, ping and TCP tests,
 the device log, crash reports, backup/restore of the settings, and restart / factory reset.
 
 Plain HTTP on purpose: over the tailnet the traffic is already encrypted by WireGuard, and on the
 LAN the login uses a session token rather than sending the password with each request. Requests
-must name the device by its address, hostname or a name listed under *Web access* (protection
-against DNS rebinding). The short MagicDNS name is the hostname and works as is; the full
-`<host>.<tailnet>.ts.net` name works once added there.
+must name the device by its address, hostname, `<hostname>.local`, its MagicDNS name (short or
+full, as the tailnet knows it) or a name listed under *Web access* (protection against DNS
+rebinding). On the LAN the device answers mDNS for `<hostname>.local` and announces the web page
+(`_http._tcp`) while LAN access to it is on.
 
 The console stays useful: `password reset` for a lost password, `factory-reset yes` to start
 over.

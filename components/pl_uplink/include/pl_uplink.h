@@ -113,6 +113,12 @@ uint32_t pl_uplink_wifi_ap_ip(void);     /* host byte order; 0 when off */
 /* Hostname for DHCP, taken from the next lease renewal on. */
 void pl_uplink_wifi_set_hostname(const char *hostname);
 
+/* mDNS on the WiFi station: answers for <hostname>.local and, with
+ * advertise_web, announces the web UI (_http._tcp, port 80). Start once;
+ * pl_mdns_update() follows hostname / web access changes. */
+esp_err_t pl_mdns_start(const char *hostname, bool advertise_web);
+esp_err_t pl_mdns_update(const char *hostname, bool advertise_web);
+
 #ifdef __cplusplus
 }
 #endif

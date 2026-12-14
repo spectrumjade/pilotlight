@@ -44,13 +44,17 @@ h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 1rem; font-weight: 650; le
 h2 { font-size: 1.1rem; margin: 1.75rem 0 .5rem; font-weight: 620; }
 p.lede { color: var(--muted); margin: -.5rem 0 1.25rem; max-width: 38rem; }
 @media (max-width: 760px) {
-  .shell { grid-template-columns: 1fr; }
-  .side { border-right: 0; border-bottom: 1px solid var(--line); padding: .75rem; }
+  .shell { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .side { border-right: 0; border-bottom: 1px solid var(--line); padding: .75rem; min-width: 0; }
   .side nav { display: flex; overflow-x: auto; gap: .25rem; }
   .side nav a, .side nav a.sub { white-space: nowrap; padding: .3rem .6rem; }
   .side nav .group { display: none; }
+  .side nav { scrollbar-width: none; mask-image: linear-gradient(to right, #000 85%, transparent); }
   .brand { padding-bottom: .5rem; }
-  main { padding: 1rem; }
+  main { padding: 1rem; min-width: 0; }
+  h1 { font-size: 1.4rem; }
+  .panel { padding: .75rem .9rem; }
+  .actions, .row { flex-wrap: wrap; }
 }
 
 /* status hero: the flame */
@@ -72,6 +76,9 @@ dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1.2
 dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.panel:has(> table) { overflow-x: auto; }
+td { white-space: nowrap; }
+td.wrap { white-space: normal; overflow-wrap: anywhere; }
 th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--line); }
 th { font-weight: 600; color: var(--muted); }
 .dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; background: var(--line); margin-right: .4rem; }
@@ -137,3 +144,9 @@ pre.log { background: var(--panel); border: 1px solid var(--line); border-radius
 .trial .actions { margin: 0; }
 .setup { max-width: 34rem; margin: 2.5rem auto; padding: 0 1.2rem; }
 .setup .brand { margin-bottom: 1.5rem; }
+.ts-login p { margin: 0 0 .6rem; }
+.ts-login p:last-child { margin-bottom: 0; }
+a.button { display: inline-block; text-decoration: none; border-radius: var(--r); border: 1px solid var(--line);
+  background: var(--panel); color: var(--ink); padding: .45rem .9rem; }
+a.button.primary { background: var(--flame); border-color: var(--flame); color: #fff; font-weight: 560; }
+.select { user-select: all; overflow-wrap: anywhere; }

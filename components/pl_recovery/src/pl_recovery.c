@@ -16,6 +16,7 @@
 #include "esp_random.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -541,6 +542,39 @@ static void ap_step(bool provisioned, bool connected, uint32_t connected_for, ui
 
 /* ---- the 1 Hz loop ---- */
 
+/* httpd runs in IDF's own task, blocked in select(), so the task watchdog
+ * can't watch it: ask it for /api/health over loopback instead. Firmware
+ * uploads hold httpd for seconds, so skip those; three failures in a row,
+ * a minute apart, mean it's stuck: restart (counted as a failed start). */
+#define WEB_CHECK_EVERY_S 60
+#define WEB_CHECK_FAILS 3
+static volatile bool s_web_check;
+static uint32_t s_web_checked_at;
+static int s_web_fails;
+
+void pl_recovery_watch_web(bool on) {
+    s_web_check = on;
+}
+
+static void web_check(uint32_t now) {
+    if (!s_web_check || pl_ota_busy() || now - s_web_checked_at < WEB_CHECK_EVERY_S) return;
+    s_web_checked_at = now;
+    if (pl_diag_web_self_check()) {
+        if (s_web_fails) ESP_LOGI(TAG, "The web server answers again");
+        s_web_fails = 0;
+        return;
+    }
+    s_web_fails++;
+    ESP_LOGW(TAG, "The web server didn't answer a self-check (%d of %d)", s_web_fails, WEB_CHECK_FAILS);
+    if (s_web_fails < WEB_CHECK_FAILS) return;
+    lock();
+    set_last_event("The web server stopped answering, so the device restarted.");
+    unlock();
+    ESP_LOGE(TAG, "The web server stopped answering: restarting the device");
+    vTaskDelay(pdMS_TO_TICKS(500));
+    esp_restart();
+}
+
 static void recovery_task(void *arg) {
     (void)arg;
     pl_settings_t *s = malloc(sizeof(*s));
@@ -552,7 +586,11 @@ static void recovery_task(void *arg) {
     }
     uint32_t uplink_since = 0;
     bool was_up = false;
+    s_web_checked_at = now_s();
+    /* Deadlock backstop: this loop passes here every second (30 s watchdog). */
+    esp_task_wdt_add(NULL);
     for (;;) {
+        esp_task_wdt_reset();
         uint32_t now = now_s();
         pl_settings_get(s);
         pl_ts_get_status(ts);
@@ -625,6 +663,7 @@ static void recovery_task(void *arg) {
             vTaskDelay(pdMS_TO_TICKS(500));
             esp_restart();
         }
+        web_check(now);
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
     }
 }

@@ -54,6 +54,11 @@ typedef struct {
 /* Open (then close) a TCP connection. timeout_ms 100..10000. */
 esp_err_t pl_diag_tcp(const char *host, uint16_t port, uint32_t timeout_ms, pl_diag_tcp_t *out);
 
+/* GET /api/health on the device's own web server over loopback (3 s
+ * timeouts): true on a complete 200 response. Exercises lwIP, httpd and
+ * our handlers. Blocks the caller for up to ~6 s. */
+bool pl_diag_web_self_check(void);
+
 /* ---- coredump ---- */
 
 typedef struct {

@@ -1,6 +1,7 @@
 /* Ping (esp_ping) and TCP connect tests. Names resolve through the
  * uplink's DNS; IPv4 is preferred when a name has both families. */
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
 #include "esp_timer.h"
@@ -180,4 +181,39 @@ esp_err_t pl_diag_tcp(const char *host, uint16_t port, uint32_t timeout_ms, pl_d
     }
     close(fd);
     return ESP_OK;
+}
+
+/* GET /api/health over loopback: exercises lwIP, httpd and our handlers. */
+bool pl_diag_web_self_check(void) {
+    int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (fd < 0) return false;
+    struct timeval tv = { .tv_sec = 3 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(80), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    bool ok = false;
+    if (connect(fd, (struct sockaddr *)&a, sizeof(a)) == 0) {
+        static const char req[] = "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        char buf[512];
+        if (send(fd, req, sizeof(req) - 1, 0) == (int)sizeof(req) - 1) {
+            /* Read the whole response before closing: closing with unread
+             * data resets the connection while httpd is still sending,
+             * which it logs as an error on every check. httpd may keep the
+             * connection open, so stop at headers + Content-Length. */
+            size_t got = 0, need = 0;
+            int n;
+            while (got < sizeof(buf) - 1 && (n = recv(fd, buf + got, sizeof(buf) - 1 - got, 0)) > 0) {
+                got += (size_t)n;
+                buf[got] = '\0';
+                char *end = strstr(buf, "\r\n\r\n");
+                if (!end) continue;
+                char *cl = strcasestr(buf, "\r\nContent-Length:");
+                need = (size_t)(end + 4 - buf) + (cl && cl < end ? (size_t)atoi(cl + 17) : 0);
+                if (got >= need) break;
+            }
+            ok = need && got >= need && strncmp(buf, "HTTP/1.1 200", 12) == 0;
+        }
+    }
+    close(fd);
+    return ok;
 }

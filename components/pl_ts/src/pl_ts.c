@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -214,6 +215,8 @@ static void poll_state(void) {
     microlink_get_derp_status(s_ml, &derp_region, &derp_connected);
     char url[MICROLINK_AUTH_URL_MAX] = "";
     if (st == ML_STATE_NEEDS_LOGIN) microlink_get_auth_url(s_ml, url, sizeof(url));
+    char dns[sizeof(s_status.dns_name)];
+    microlink_get_self_dns_name(s_ml, dns, sizeof(dns));
 
     xSemaphoreTake(s_mux, portMAX_DELAY);
     microlink_state_t prev = s_status.state;
@@ -227,6 +230,7 @@ static void poll_state(void) {
     s_status.derp_region = derp_region;
     s_status.derp_connected = derp_connected;
     strlcpy(s_status.auth_url, url, sizeof(s_status.auth_url));
+    if (dns[0]) strlcpy(s_status.dns_name, dns, sizeof(s_status.dns_name));
     if (st == ML_STATE_CONNECTED && prev != ML_STATE_CONNECTED) s_connected_at_us = esp_timer_get_time();
     s_status.connected_for_s = st == ML_STATE_CONNECTED
                                    ? (uint32_t)((esp_timer_get_time() - s_connected_at_us) / 1000000) : 0;
@@ -254,7 +258,10 @@ static void ts_task(void *arg) {
     (void)arg;
     bool uplink_up = false;
     int64_t next_init_us = 0;
+    /* Deadlock backstop: one pass per POLL_MS at most (30 s watchdog). */
+    esp_task_wdt_add(NULL);
     for (;;) {
+        esp_task_wdt_reset();
         cmd_t cmd;
         if (xQueueReceive(s_cmds, &cmd, pdMS_TO_TICKS(POLL_MS)) == pdTRUE) {
             switch (cmd) {
@@ -332,6 +339,24 @@ void pl_ts_get_status(pl_ts_status_t *out) {
     xSemaphoreTake(s_mux, portMAX_DELAY);
     *out = s_status;
     xSemaphoreGive(s_mux);
+}
+
+int pl_ts_get_derp_regions(microlink_derp_region_info_t *out, int max) {
+    if (!s_mux) return 0;
+    xSemaphoreTake(s_mux, portMAX_DELAY);
+    int n = s_ml ? microlink_get_derp_regions(s_ml, out, max) : 0;
+    xSemaphoreGive(s_mux);
+    return n;
+}
+
+bool pl_ts_get_dns_name(char *buf, size_t len) {
+    if (!buf || len == 0) return false;
+    buf[0] = '\0';
+    if (!s_mux) return false;
+    xSemaphoreTake(s_mux, portMAX_DELAY);
+    strlcpy(buf, s_status.dns_name, len);
+    xSemaphoreGive(s_mux);
+    return buf[0] != '\0';
 }
 
 int pl_ts_get_peers(microlink_peer_info_t *out, int max) {

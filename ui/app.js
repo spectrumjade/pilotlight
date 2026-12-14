@@ -227,7 +227,7 @@ function headline(ts, up) {
   if (!up) return ['No network', 'The device is not connected to WiFi. It keeps trying the networks in Settings > WiFi.'];
   switch (ts.state) {
     case 'connected': return ['Connected to your tailnet', null];
-    case 'needs login': return ['Waiting for you to log in', 'Open the login link below to add this device to your tailnet.'];
+    case 'needs login': return ['Waiting for you to log in', 'Log in to Tailscale below to add this device to your tailnet.'];
     case 'auth failed': return ['Tailscale refused the login', 'The auth key may be expired or used up. Set a new one under Settings > Tailscale.'];
     case 'error': return ['Tailscale stopped with an error', 'See Diagnostics > Logs for the reason.'];
     case 'stopped': return ['Tailscale is not running', null];
@@ -258,9 +258,12 @@ function Status({ status, error }) {
         <p>${sub || (ts.ipv4 ? `${ts.ipv4} as ${dev.hostname}` : dev.hostname)}</p>
       </div>
     </div>
-    ${ts.login_url && html`<p class="note warn">
-      This device is not in a tailnet yet. <a href=${ts.login_url} target="_blank" rel="noopener noreferrer">Open the Tailscale login page</a>
-      and approve it; the page shows here until that's done.</p>`}
+    ${ts.login_url && html`<div class="note warn ts-login">
+      <p><strong>Add this device to your tailnet.</strong> Log in to Tailscale and approve ${ts.dns_name || dev.hostname}.
+        This page updates by itself once that's done.</p>
+      <p><a class="button primary" href=${ts.login_url} target="_blank" rel="noopener noreferrer">Log in to Tailscale</a></p>
+      <p class="muted">Or open this link on another device: <span class="mono select">${ts.login_url}</span></p>
+    </div>`}
     ${fw.pending_verify && html`<p class="note warn">New firmware ${fw.version} is on probation for another
       ${fw.confirm_left_s} s (waiting for: ${fw.confirm_waiting_for || '…'}). See <a href="#/firmware">Firmware</a>.</p>`}
     ${fw.last_update && fw.last_update.result === 'rolled_back' && html`<p class="note bad">Firmware
@@ -271,10 +274,11 @@ function Status({ status, error }) {
     <h2>Tailscale</h2>
     <div class="panel"><dl class="facts">
       <dt>State</dt><dd>${ts.state}${ts.state === 'connected' && ` for ${duration(ts.connected_for_s)}`}</dd>
+      ${ts.dns_name && html`<dt>Name</dt><dd><a href=${`http://${ts.dns_name}/`}>${ts.dns_name}</a></dd>`}
       <dt>Tailnet IPv4</dt><dd>${ts.ipv4 || '–'}</dd>
       <dt>Tailnet IPv6</dt><dd>${ts.ipv6 ? html`${ts.ipv6}${!ts.ipv6_in_use && html` <span class="muted">(assigned, unused without an exit node or IPv6 route)</span>`}` : '–'}</dd>
       <dt>Advertising</dt><dd>${describeRoutes(ts.advertised_routes)}</dd>
-      <dt>Relay (DERP)</dt><dd>${ts.derp_region ? `region ${ts.derp_region}, ${ts.derp_connected ? 'connected' : 'not connected'}` : '–'}</dd>
+      <dt>Relay (DERP)</dt><dd>${ts.derp_region ? `${ts.derp_region_name || `region ${ts.derp_region}`}, ${ts.derp_connected ? 'connected' : 'not connected'}` : '–'}</dd>
     </dl></div>
 
     <h2>Network</h2>
@@ -291,7 +295,7 @@ function Status({ status, error }) {
     ${peers.length ? html`<div class="panel"><table>
       <thead><tr><th>Name</th><th>Address</th><th>Path</th></tr></thead>
       <tbody>${peers.map((p) => html`<tr>
-        <td><span class=${p.online ? 'dot on' : 'dot'} title=${p.online ? 'online' : 'offline'}></span>${p.name}</td>
+        <td class="wrap"><span class=${p.online ? 'dot on' : 'dot'} title=${p.online ? 'online' : 'offline'}></span>${p.name}</td>
         <td>${p.ip}</td>
         <td class="muted">${p.online ? (p.direct ? 'direct' : 'relayed') : ''}</td>
       </tr>`)}</tbody></table></div>` : html`<p class="muted">No peers known yet.</p>`}
@@ -301,8 +305,6 @@ function Status({ status, error }) {
       <dt>Running for</dt><dd>${duration(dev.uptime_s)} <span class="muted">(last start: ${dev.reset_reason})</span></dd>
       <dt>Firmware</dt><dd>${fw.version} <span class="muted">(ESP-IDF ${fw.idf})</span></dd>
       <dt>Free memory</dt><dd>${kb(dev.heap_internal_free)} internal <span class="muted">(lowest ${kb(dev.heap_internal_min)})</span>, ${kb(dev.heap_psram_free)} PSRAM</dd>
-      <dt>Blocked LAN packets</dt><dd>${dev.forwarding_guard_drops}
-        <span class="muted">(LAN hosts trying to route through the device)</span></dd>
       <dt>You're connected via</dt><dd>${dev.connection === 'tailnet' ? 'the tailnet' : 'the local network'}</dd>
     </dl></div>`;
 }
@@ -514,10 +516,9 @@ function TailscalePage() {
 
       <h2>Advanced</h2>
       <div class="row">
-        <div class="grow"><${Field} label="Relay region (DERP)" error=${s.errors['tailscale.derp_region']} help="0 picks the default.">
-          <input type="number" min="0" max="999" value=${t.derp_region} onInput=${(e) => set('derp_region')(e.target.value)}/>
-        <//></div>
-        <div class="grow"><${Field} label="Most peers" error=${s.errors['tailscale.max_peers']} help="1 to 64. Each uses memory.">
+        <div class="grow"><${DerpRegionField} value=${t.derp_region} onChange=${set('derp_region')}
+          error=${s.errors['tailscale.derp_region']}/></div>
+        <div class="grow"><${Field} label="Maximum peers" error=${s.errors['tailscale.max_peers']} help="1 to 64: the other devices in your tailnet it keeps track of.">
           <input type="number" min="1" max="64" value=${t.max_peers} onInput=${(e) => set('max_peers')(e.target.value)}/>
         <//></div>
       </div>
@@ -530,7 +531,33 @@ function TailscalePage() {
     </form>`;
 }
 
-function RoutingPage() {
+// The relay region, chosen by name from the DERP map the control server sent.
+function DerpRegionField({ value, onChange, error }) {
+  const [regions, setRegions] = useState(null);
+  useEffect(() => {
+    api('GET', '/api/derp-regions').then((r) => setRegions(r.regions), () => setRegions([]));
+  }, []);
+  const v = Number(value) || 0;
+  const help = 'Used only when the control server doesn\'t assign one itself.';
+  if (regions && !regions.length) {
+    // No DERP map yet (Tailscale hasn't connected since the device started): by number.
+    return html`<${Field} label="Relay region (DERP)" error=${error}
+      help=${`${help} The list of regions appears once Tailscale has connected; until then, a region number (0 = automatic).`}>
+      <input type="number" min="0" max="999" value=${value} onInput=${(e) => onChange(e.target.value)}/>
+    <//>`;
+  }
+  const list = (regions || []).slice().sort((a, b) => (a.name || a.code).localeCompare(b.name || b.code));
+  const known = v === 0 || list.some((r) => r.id === v);
+  return html`<${Field} label="Relay region (DERP)" error=${error} help=${help}>
+    <select value=${String(v)} onChange=${(e) => onChange(Number(e.target.value))} disabled=${!regions}>
+      <option value="0">Automatic (default)</option>
+      ${!known && html`<option value=${String(v)}>Region ${v} (not in the current map)</option>`}
+      ${list.map((r) => html`<option value=${String(r.id)}>${r.name || r.code} (${r.code}, ${r.id})${r.avoid ? ', not recommended' : ''}</option>`)}
+    </select>
+  <//>`;
+}
+
+function RoutingPage({ status }) {
   const s = useSettings();
   const [r, setR] = useState(null);
   useEffect(() => {
@@ -550,7 +577,9 @@ function RoutingPage() {
       <${Check} checked=${r.exit} onChange=${(v) => setR({ ...r, exit: v })}
         help="Tailnet devices can send all their internet traffic out through this network.">Offer this device as an exit node<//>
       <${SaveBar} ...${s}/>
-    </form>`;
+    </form>
+    ${status && html`<p class="muted">Routing works one way only: from the tailnet into this network. Packets from LAN
+      devices trying to use this device as a router are dropped (${status.device.forwarding_guard_drops} since it started).</p>`}`;
 }
 
 function WebPage() {
@@ -867,7 +896,7 @@ function CoredumpPage() {
         <button type="button" class="primary" onClick=${get}>Download report</button>
         <button type="button" class="danger" onClick=${erase}>Delete report</button>
       </div>
-      <p class="muted">Decode it with the matching firmware's ELF file:
+      <p class="muted">Decode it with the matching firmware's ELF file:${' '}
         <code>espcoredump.py info_corefile --core-format raw --core pilotlight-coredump.bin pilotlight.elf</code></p>`}
     ${msg && html`<p class=${msg.err ? 'err' : 'saved'}>${msg.err || msg.ok}</p>`}`;
 }
@@ -1074,7 +1103,7 @@ function Setup() {
     <p class="lede">Which WiFi it should join, and how it joins your tailnet. Everything can be changed later.</p>
     <form onSubmit=${submit}>
       <${Field} label="WiFi network">
-        <input list="ssids" value=${f.ssid} onInput=${set('ssid')} required maxlength="32" autocomplete="off"/>
+        <input type="text" list="ssids" value=${f.ssid} onInput=${set('ssid')} required maxlength="32" autocomplete="off"/>
         <datalist id="ssids">${nets.map((n) => html`<option value=${n.ssid}>${n.rssi} dBm, ${n.auth}</option>`)}</datalist>
       <//>
       <p class="muted">${scan === 'scanning' ? 'Looking for networks…' : typeof scan === 'string' ? scan
@@ -1086,7 +1115,7 @@ function Setup() {
         <input type="password" value=${f.auth_key} onInput=${set('auth_key')} autocomplete="off" placeholder="tskey-auth-…"/>
       <//>
       <${Field} label="Device name" help="Optional: its name in your tailnet.">
-        <input value=${f.hostname} onInput=${set('hostname')} autocomplete="off"/>
+        <input type="text" value=${f.hostname} onInput=${set('hostname')} autocomplete="off"/>
       <//>
       <${Field} label="Admin password" help="For this web page from now on; 10 characters or more.">
         <input type="password" value=${f.admin} onInput=${set('admin')} required minlength="10" maxlength="64" autocomplete="new-password"/>
@@ -1109,6 +1138,13 @@ function App() {
   const [statusErr, setStatusErr] = useState(null);
   const route = useHash();
   onUnauthorized = () => setAuthed(false);
+  // On a phone the section list is one scrolling row: keep the current section in it.
+  const navRef = useRef(null);
+  useEffect(() => {
+    const nav = navRef.current;
+    const a = nav && nav.querySelector('[aria-current="page"]');
+    if (a && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = a.offsetLeft - nav.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2;
+  }, [route, authed]);
 
   useEffect(() => {
     if (!authed) return;
@@ -1141,7 +1177,7 @@ function App() {
     'settings/device': () => html`<${DevicePage}/>`,
     'settings/wifi': () => html`<${WifiPage}/>`,
     'settings/tailscale': () => html`<${TailscalePage}/>`,
-    'settings/routing': () => html`<${RoutingPage}/>`,
+    'settings/routing': () => html`<${RoutingPage} status=${status}/>`,
     'settings/web': () => html`<${WebPage}/>`,
     'settings/recovery': () => html`<${RecoveryPage} status=${status}/>`,
     'settings/password': () => html`<${PasswordPage}/>`,
@@ -1158,11 +1194,12 @@ function App() {
   return html`<div class="shell">
     <aside class="side">
       <div class="brand"><${Flame} state=${lit}/>${(status && status.device.hostname) || 'Pilot Light'}</div>
-      <nav>${NAV.map((n) => !n ? html`<div class="group"></div>`
+      <nav ref=${navRef}>${NAV.map((n) => !n ? html`<div class="group"></div>`
         : typeof n === 'string' ? html`<div class="group">${n}</div>`
         : html`<a href=${`#/${n[0]}`} class=${n[2] ? 'sub' : ''} aria-current=${route === n[0] ? 'page' : null}>${n[1]}</a>`)}</nav>
     </aside>
-    <main key=${route}><${TrialBanner} rc=${status && status.recovery}/>${route !== 'status' && statusErr && html`<p class="note warn">${statusErr}</p>`}${page()}</main>
+    <main key=${route}><${TrialBanner} rc=${status && status.recovery}/>${route !== 'status' && status && status.tailscale.login_url
+      && html`<p class="note warn">Tailscale is waiting for you to log in: <a href="#/status">see Status</a>.</p>`}${route !== 'status' && statusErr && html`<p class="note warn">${statusErr}</p>`}${page()}</main>
   </div>`;
 }
 

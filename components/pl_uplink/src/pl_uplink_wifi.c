@@ -14,6 +14,7 @@
  */
 #include <string.h>
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
@@ -211,6 +212,22 @@ int pl_uplink_wifi_scan(pl_wifi_scan_entry_t *out, int max) {
 }
 
 /* One attempt. True once the network gave us an IPv4 address. */
+/* xEventGroupWaitBits in 5 s slices, feeding the task watchdog in between:
+ * the WiFi task waits indefinitely while connected and up to a minute
+ * between rounds, longer than the watchdog's 30 s. Only for the WiFi task
+ * (it is subscribed). */
+static EventBits_t wait_bits(EventBits_t bits, TickType_t timeout) {
+    const TickType_t slice = pdMS_TO_TICKS(5000);
+    TickType_t start = xTaskGetTickCount();
+    for (;;) {
+        esp_task_wdt_reset();
+        TickType_t waited = xTaskGetTickCount() - start;
+        TickType_t left = timeout == portMAX_DELAY ? slice : (waited >= timeout ? 0 : timeout - waited);
+        EventBits_t got = xEventGroupWaitBits(s_wifi.ev, bits, pdFALSE, pdFALSE, left < slice ? left : slice);
+        if ((got & bits) || (timeout != portMAX_DELAY && xTaskGetTickCount() - start >= timeout)) return got;
+    }
+}
+
 static bool connect_one(int idx, const pl_wifi_network_t *net) {
     wifi_config_t wc = { 0 };
     memcpy(wc.sta.ssid, net->ssid, strnlen(net->ssid, sizeof(wc.sta.ssid)));
@@ -232,8 +249,7 @@ static bool connect_one(int idx, const pl_wifi_network_t *net) {
         s_wifi.current = -1;
         return false;
     }
-    EventBits_t bits = xEventGroupWaitBits(s_wifi.ev, BIT_GOT_IP | BIT_DISCONNECTED | BIT_RECONFIG,
-                                           pdFALSE, pdFALSE, pdMS_TO_TICKS(CONNECT_TIMEOUT_MS));
+    EventBits_t bits = wait_bits(BIT_GOT_IP | BIT_DISCONNECTED | BIT_RECONFIG, pdMS_TO_TICKS(CONNECT_TIMEOUT_MS));
     if ((bits & BIT_GOT_IP) && !(bits & BIT_DISCONNECTED)) {
         ESP_LOGI(TAG, "Connected to \"%s\"", net->ssid);
         return true;
@@ -245,7 +261,7 @@ static bool connect_one(int idx, const pl_wifi_network_t *net) {
         ESP_LOGW(TAG, "\"%s\": no connection within %d s", net->ssid, CONNECT_TIMEOUT_MS / 1000);
     }
     esp_wifi_disconnect();
-    xEventGroupWaitBits(s_wifi.ev, BIT_DISCONNECTED, pdFALSE, pdFALSE, pdMS_TO_TICKS(2000));
+    wait_bits(BIT_DISCONNECTED, pdMS_TO_TICKS(2000));
     s_wifi.current = -1;
     return false;
 }
@@ -262,7 +278,10 @@ static void wifi_task(void *arg) {
         return;
     }
 
+    /* Deadlock backstop (30 s watchdog): every wait below is sliced. */
+    esp_task_wdt_add(NULL);
     for (;;) {
+        esp_task_wdt_reset();
         xSemaphoreTake(s_wifi.mux, portMAX_DELAY);
         int count = s_wifi.count;
         memcpy(nets, s_wifi.nets, sizeof(s_wifi.nets));
@@ -271,7 +290,7 @@ static void wifi_task(void *arg) {
 
         if (count == 0) {
             ESP_LOGW(TAG, "No WiFi networks configured");
-            xEventGroupWaitBits(s_wifi.ev, BIT_RECONFIG, pdFALSE, pdFALSE, portMAX_DELAY);
+            wait_bits(BIT_RECONFIG, portMAX_DELAY);
             continue;
         }
 
@@ -283,13 +302,12 @@ static void wifi_task(void *arg) {
             if (!connect_one(i, &nets[i])) continue;
             any = true;
             int64_t t0 = esp_timer_get_time();
-            EventBits_t bits = xEventGroupWaitBits(s_wifi.ev, BIT_DISCONNECTED | BIT_RECONFIG,
-                                                   pdFALSE, pdFALSE, portMAX_DELAY);
+            EventBits_t bits = wait_bits(BIT_DISCONNECTED | BIT_RECONFIG, portMAX_DELAY);
             stable = (esp_timer_get_time() - t0) / 1000 >= STABLE_MS;
             if (bits & BIT_RECONFIG) {
                 ESP_LOGI(TAG, "Network list changed; reconnecting");
                 esp_wifi_disconnect();
-                xEventGroupWaitBits(s_wifi.ev, BIT_DISCONNECTED, pdFALSE, pdFALSE, pdMS_TO_TICKS(2000));
+                wait_bits(BIT_DISCONNECTED, pdMS_TO_TICKS(2000));
                 stable = true;
             } else {
                 ESP_LOGW(TAG, "Lost \"%s\" (reason %u%s)", nets[i].ssid, s_wifi.last_reason,
@@ -306,7 +324,7 @@ static void wifi_task(void *arg) {
         uint32_t wait = pl_backoff_next(&bo, esp_random());
         ESP_LOGW(TAG, "%s; next round in %lu s", any ? "Connection was unstable" : "No configured network reachable",
                  (unsigned long)(wait / 1000));
-        xEventGroupWaitBits(s_wifi.ev, BIT_RECONFIG, pdFALSE, pdFALSE, pdMS_TO_TICKS(wait));
+        wait_bits(BIT_RECONFIG, pdMS_TO_TICKS(wait));
     }
 }
 

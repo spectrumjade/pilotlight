@@ -35,6 +35,7 @@ typedef struct {
     uint32_t init_failures;
     char auth_url[MICROLINK_AUTH_URL_MAX];   /* set in NEEDS_LOGIN */
     char advertised_routes[128];       /* what was passed to microlink_init (may be cut short) */
+    char dns_name[128];                /* own MagicDNS name, e.g. "x.tail1234.ts.net"; "" if unknown */
 } pl_ts_status_t;
 
 /* Start the manager task. MicroLink itself starts on the first uplink UP
@@ -49,6 +50,14 @@ void pl_ts_restart(void);
 
 /* Copy up to max peers; returns the number copied. */
 int pl_ts_get_peers(microlink_peer_info_t *out, int max);
+
+/* The DERP regions of the current DERP map (empty before the first netmap,
+ * or when MicroLink isn't running). Returns how many were copied. */
+int pl_ts_get_derp_regions(microlink_derp_region_info_t *out, int max);
+
+/* The device's own MagicDNS name (as in pl_ts_status_t.dns_name). Returns
+ * false, with buf empty, if it isn't known (yet). */
+bool pl_ts_get_dns_name(char *buf, size_t len);
 
 const char *pl_ts_state_name(microlink_state_t st);
 

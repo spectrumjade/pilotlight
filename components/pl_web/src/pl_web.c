@@ -230,10 +230,23 @@ static bool host_ok(httpd_req_t *req, const pl_ipaddr_t *local) {
     pl_settings_get(s);
     char local_name[PL_HOSTNAME_MAX + 8];
     snprintf(local_name, sizeof(local_name), "%s.local", s->device.hostname);
-    const char *names[2 + PL_EXTRA_HOSTS_MAX];
+    /* The tailnet's name for the device (MagicDNS), which may differ from
+     * the hostname setting (e.g. "-1" added for a duplicate): the full name
+     * and its first label, which MagicDNS also resolves. */
+    char dns[128], short_dns[64] = "";
+    if (pl_ts_get_dns_name(dns, sizeof(dns))) {
+        size_t l = strcspn(dns, ".");
+        if (dns[l] == '.' && l < sizeof(short_dns)) {
+            memcpy(short_dns, dns, l);
+            short_dns[l] = '\0';
+        }
+    }
+    const char *names[4 + PL_EXTRA_HOSTS_MAX];
     size_t n = 0;
     names[n++] = s->device.hostname;
     names[n++] = local_name;
+    if (dns[0]) names[n++] = dns;
+    if (short_dns[0]) names[n++] = short_dns;
     for (int i = 0; i < s->web.extra_host_count && i < PL_EXTRA_HOSTS_MAX; i++) names[n++] = s->web.extra_hosts[i];
     bool ok = pl_host_check(host, local, names, n);
     if (!ok) ESP_LOGW(TAG, "Refused Host \"%.64s\"", host);

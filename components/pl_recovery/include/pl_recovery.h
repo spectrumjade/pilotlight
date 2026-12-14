@@ -27,6 +27,10 @@ void pl_recovery_boot(bool nvs_ok);
  * and the rescue AP if the boot decision asked for it. */
 esp_err_t pl_recovery_start(void);
 
+/* Call once the web server is up: from then on it is checked every minute
+ * over loopback, and a web server that stops answering restarts the device. */
+void pl_recovery_watch_web(bool on);
+
 /* ---- settings changes ---- */
 
 typedef enum {

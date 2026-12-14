@@ -5,6 +5,7 @@ set(UI_FILES
     index.html
     app.js
     app.css
+    favicon.svg
     vendor/preact.mjs
     vendor/hooks.mjs
     vendor/htm.mjs

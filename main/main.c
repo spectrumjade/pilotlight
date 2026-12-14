@@ -12,6 +12,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_app_desc.h"
+#include "esp_task_wdt.h"
 #include "esp_chip_info.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
@@ -91,6 +92,7 @@ static void on_settings_changed(void *arg, esp_event_base_t base, int32_t id, vo
         esp_log_level_set("*", (esp_log_level_t)s->device.log_level);
     }
     if (ev->changes & PL_CHANGE_HOSTNAME) pl_uplink_wifi_set_hostname(s->device.hostname);
+    if (ev->changes & (PL_CHANGE_HOSTNAME | PL_CHANGE_WEB)) pl_mdns_update(s->device.hostname, s->web.lan);
     if (ev->changes & PL_CHANGE_UPLINK) pl_uplink_wifi_reconfigure(s);
     if (ev->changes & PL_CHANGE_WEB) ESP_LOGI(TAG, "Web access settings changed (they apply to the next request)");
     memset(s, 0, sizeof(*s));   /* holds secrets */
@@ -107,7 +109,10 @@ static void status_loop(void) {
     pl_recovery_info_t *ri = malloc(sizeof(*ri));
     if (!ts || !ri) abort();
     pl_led_pattern_t shown = PL_LED_OFF;
+    /* Deadlock backstop: a pass every 50 ms (30 s watchdog). */
+    esp_task_wdt_add(NULL);
     for (uint32_t tick = 0;; tick++) {
+        esp_task_wdt_reset();
         uint32_t ms = (uint32_t)(esp_timer_get_time() / 1000);
         pl_button_event_t ev = pl_button_step(&btn, pl_board_button_pressed(), ms);
         if (ev == PL_BUTTON_RESCUE) {
@@ -178,8 +183,12 @@ void app_main(void) {
     }
     err = pl_uplink_mgr_start(s);
     if (err != ESP_OK) ESP_LOGE(TAG, "Uplink failed to start: %s", esp_err_to_name(err));
+    err = pl_mdns_start(s->device.hostname, s->web.lan);
+    if (err != ESP_OK) ESP_LOGW(TAG, "mDNS failed to start (%s): use the address instead of %s.local",
+                                esp_err_to_name(err), s->device.hostname);
     err = pl_web_start();
     if (err != ESP_OK) ESP_LOGE(TAG, "Web server failed to start: %s", esp_err_to_name(err));
+    pl_recovery_watch_web(err == ESP_OK);
     err = pl_ota_confirm_start();
     if (err != ESP_OK) ESP_LOGE(TAG, "Firmware confirm watcher failed to start: %s", esp_err_to_name(err));
     err = pl_recovery_start();

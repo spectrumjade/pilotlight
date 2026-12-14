@@ -298,7 +298,7 @@ that a crash at any point leaves a recoverable state: `prev` and `pend` first, t
                 "ctrl_transport": "auto",               // auto|tls|plain (needs P2)
                 "streaming_map_fetch": false,
                 "derp_region": 0,                       // 0 = build default, else 1–999
-                "max_peers": 32,                        // 1–64
+                "max_peers": 64,                        // 1–64
                 "priority_peer": "" },                  // "" or IPv4 in 100.64.0.0/10
   "routing":  { "subnet_routes": ["192.168.1.0/24"], "exit_node": false },
   "web":      { "lan": true, "tailnet": true,
@@ -370,9 +370,10 @@ unreachable). Changes to `web.*` are in the **confirm-required** class (§7.1).
 1. **Interface policy** (above).
 2. **Host header** (`pl_core/host_check.c`): it must be an IP literal equal to the local address
    the request arrived on (IPv4, `[IPv6]` including IPv4-mapped, optional `:port`, no zone IDs),
-   **or** a configured name: the device hostname, `<hostname>.local`, or any `web.extra_hosts`
-   entry (e.g. the MagicDNS FQDN). Names are compared case-insensitively, with any trailing dot
-   removed. On the rescue interface any Host gets a `302` to `http://192.168.4.1/` (captive
+   **or** a known name: the device hostname, `<hostname>.local`, the MagicDNS name the tailnet
+   gave the device (full and first label: it can differ from the hostname, e.g. `-1` added for a
+   duplicate; from MicroLink, P5), or any `web.extra_hosts` entry. Names are compared
+   case-insensitively, with any trailing dot removed. On the rescue interface any Host gets a `302` to `http://192.168.4.1/` (captive
    portal) and nothing else.
 3. **Authentication:** `POST /api/login {password}` returns an opaque 128-bit random session
    token. Every other API call needs `Authorization: Bearer <token>`. Sessions live in RAM (max
@@ -659,6 +660,13 @@ goes through `pl_recovery_apply()`. Refinements to the plan above, found while b
   them real settings again; `POST /api/recovery/restore {"from":"cur"|"lkg"|"revfrom"}` restarts
   with a stored copy and clears the count.
 - `pl_sys/last_ev` keeps a one-line account of the last revert / LKG / safe-mode event for the UI.
+- **Deadlock backstop** (added after phase 7): the task watchdog (30 s, panic) watches our own
+  loops, not just the idle tasks: `pl_ts`, `pl_wifi` (its long and indefinite waits are cut into
+  5 s slices), `pl_recovery` and the status loop in `main` reset it on every pass. httpd sits in
+  IDF's `select()` and can't be watched that way, so `pl_recovery` asks it for `/api/health`
+  over loopback every 60 s (not during a firmware upload): three failures in a row restart the
+  device, counted as a failed start, with `last_ev` saying why. A deadlock that breaks only
+  connectivity is still the ladder's job.
 
 ---
 
@@ -752,6 +760,7 @@ note and host test where it touches pure code.
 | **P1** ✅ `a5bf1b3` | `microlink_config_t.derp_region` (uint16, 0 = `CONFIG_ML_DERP_REGION`): resolved once in init into `ml->derp_region`, replacing the four `ML_DERP_REGION` uses (`ml_coord.c` ×2, `ml_stun.c`, `ml_derp.c`) | ~20 lines | runtime DERP region (required by the brief) |
 | **P2** ✅ `c5888d3` | Runtime control transport: `microlink_config_t.ctrl_transport` (`ML_CTRL_TRANSPORT_DEFAULT`/`_TLS`/`_PLAIN`). New `CONFIG_ML_CTRL_TLS_SUPPORT` compiles the TLS code in without making it the default (`CONFIG_ML_CTRL_TLS` selects it and still sets the default); the 5 `#ifdef CONFIG_ML_CTRL_TLS` call sites in `ml_coord.c` became a runtime check, with inline stubs when the support is not compiled in. `_TLS` without the support → `microlink_init` fails | ~95 lines | Headscale behind HTTPS at runtime (approved: D3) |
 | **P3** ✅ `b655bb8` | Getters `microlink_get_vpn_ip6(ml, uint8_t out[16], bool *in_use) → bool` and `microlink_get_derp_status(ml, uint16_t *home_region, bool *connected)` | ~25 lines | status page; tailnet IPv6 interface check |
+| **P5** ✅ `676af9c` | Self name and DERP region names: `Node.Name` kept in `ml->self_dns_name` from every MapResponse with a Node (registration, full netmap, streaming updates), `RegionName` kept per region; getters `microlink_get_self_dns_name(ml, buf, len) → bool` and `microlink_get_derp_regions(ml, out[], max) → n` (id, code, name, avoid) | ~90 lines | MagicDNS name in the Host check; DERP region chosen by name |
 | P4 (optional, later) | `rebind` also recreates `disco_sock6` | small | only if the hardware tests show the IPv6 DISCO socket going stale after a network change |
 
 Not patched (on purpose): OTA confirm (disabled via Kconfig, our own logic instead); max peers,
