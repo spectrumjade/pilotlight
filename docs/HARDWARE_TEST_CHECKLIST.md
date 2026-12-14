@@ -25,7 +25,7 @@ Flash: `idf.py -p <port> flash monitor` (ESP-IDF v5.5.6).
 Provision over the serial console (`idf.py -p <port> monitor`, then type commands; `help` lists them).
 
 Settings store
-- [ ] On an erased device (`idf.py erase-flash`, then flash): logs `No settings stored`, the hostname is `pilotlight-xxxxxx` (last 3 bytes of the STA MAC), and it asks for WiFi.
+- [x] On an erased device (`idf.py erase-flash`, then flash): logs `No settings stored`, the hostname is `pilotlight-xxxxxx` (last 3 bytes of the STA MAC), and it asks for WiFi.
 - [x] `settings` prints the defaults; secrets show as `{"set": false}`.
 - [ ] `set {"wifi":{"networks":[{"ssid":"<ssid>","password":"<psk>"}]}}` replies `Saved`; `settings` then shows the password as `{"set": true}`, never its value; the PSK does not appear anywhere in the log.
 - [x] A bad value is rejected with a path (checked: host bits in a route, unknown field, ctrl_host without a noise key), e.g. `set {"wifi":{"networks":[{"ssid":"x","password":"short"}]}}` → `wifi.networks[0].password: ...`; nothing is saved.
@@ -34,7 +34,7 @@ Settings store
 - [ ] `set {"device":{"led":false}}` + `reboot`: LED stays off.
 
 WiFi uplink
-- [ ] With one WPA2 network: connects, `status` shows SSID, IPv4, gateway, RSSI, and an IPv6 link-local address (plus a global one on an IPv6 LAN).
+- [x] With one network: connects in ~3.5 s; `status` shows SSID, IPv4, gateway, RSSI, IPv6 link-local + ULA + global (SLAAC). Device answers ping on IPv4 and global IPv6.
 - [ ] The DHCP server / router shows the device under its hostname.
 - [ ] WPA3-only (SAE) network connects; WPA2/WPA3 transition network connects.
 - [ ] Open network (`"password": ""`) connects.
@@ -46,7 +46,7 @@ WiFi uplink
 
 MicroLink
 - [x] Not provisioned (no WiFi): MicroLink is not started; `status` says `not started (no WiFi configured)`.
-- [ ] No auth key: after WiFi is up, the log prints `Log in to add this device to your tailnet: https://login.tailscale.com/...`; opening it adds the device; state goes to `connected`.
+- [x] No auth key: after WiFi is up, the log prints `Log in to add this device to your tailnet: https://login.tailscale.com/...`; opening it adds the device; state goes to `connected`.
 - [ ] With an auth key (`set {"tailscale":{"auth_key":"tskey-auth-..."}}`): joins without interaction; `status` shows the 100.x address and peers.
 - [ ] A revoked/expired key logs `auth failed` with the hint.
 - [ ] LED: fast blink without uplink, slow blink while Tailscale connects, solid when connected.
@@ -56,5 +56,8 @@ MicroLink
 - [ ] Router reboots (DHCP may give a new address): `Network changed: rebinding MicroLink`, the tailnet address keeps working without a device reboot.
 - [ ] Headscale: `ctrl_host` + `ctrl_noise_key` set; joins the Headscale server.
 - [ ] `max_peers` and `priority_peer` honoured on a tailnet with more peers than the limit.
-- [ ] `status` stack headroom: every task keeps > 1 KB after WiFi + Tailscale have connected (first boot, unprovisioned: main 5928, pl_ts 5272, pl_wifi 3772, console 3084, sys_evt 2036, tiT 1196).
+- [x] `status` stack headroom: every task keeps > 1 KB after WiFi + Tailscale have connected (connected, 14 peers: main 5928, pl_ts 3608, pl_wifi 3680, console 3436, sys_evt 2056, tiT 1808).
+- [x] Reachable over the tailnet: a peer pings the 100.x address, 10/10 replies (~9 ms after path setup).
+- [x] After a reboot, rejoins WiFi and Tailscale with the stored node key, no login (connected ~11 s after boot).
+- [ ] Internal heap: ~96 KB free while connected, minimum ~54 KB after start-up. Watch it over the soak.
 - [ ] 24 h soak: no reboots, heap minimum (`status`) stable.
