@@ -35,42 +35,39 @@ jobs:
 
   firmware:
     name: Firmware (esp32s3, ESP-IDF v5.5.6)
+    # Runs on the plain runner and starts the IDF image itself, rather than with
+    # `container:`: the image is pulled after we have made room for it. With
+    # `container:` the runner's 72 GB disk was full (169 MB free) before the
+    # first step, and compilers failed writing their temp files.
     runs-on: ubuntu-latest
-    container: espressif/idf:v5.5.6
     steps:
+      - name: Free disk space (SDKs this job does not use)
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/share/powershell
+          sudo docker image prune --all --force >/dev/null || true
+          df -h /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           submodules: recursive
           fetch-depth: 0   # git describe gives the firmware version
-      - name: Runner resources
-        shell: bash
-        run: |
-          nproc; free -m || true; df -h / /tmp "$GITHUB_WORKSPACE" || true; ulimit -a || true
       - name: Build (includes the 85%-of-slot size check)
-        shell: bash
-        run: |
-          git config --global --add safe.directory '*'
-          . "$IDF_PATH/export.sh" >/dev/null
-          idf.py set-target esp32s3
-          idf.py build
+        run: tools/ci_build.sh "espressif/idf:${IDF_VERSION}"
       - name: Show build logs on failure
         if: failure()
-        shell: bash
         run: |
-          free -m || true; df -h / /tmp || true
-          dmesg 2>/dev/null | tail -20 || true
+          df -h / || true
           for f in build/log/idf_py_stderr_output_* ; do echo "=== $f"; tail -n 80 "$f"; done
       - name: Size report
         if: success()
-        shell: bash
         run: |
-          . "$IDF_PATH/export.sh" >/dev/null
           {
             echo "### Firmware size (esp32s3, ESP-IDF ${IDF_VERSION})"
             echo '```'
-            python tools/check_app_size.py --bin build/pilotlight.bin --partitions partitions.csv --slot ota_0 --limit-percent 85
-            idf.py size | tail -n 25
+            python3 tools/check_app_size.py --bin build/pilotlight.bin --partitions partitions.csv --slot ota_0 --limit-percent 85
+            cat build/size.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload firmware

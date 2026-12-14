@@ -25,6 +25,12 @@ in `sdkconfig.defaults`. Local build overrides (log levels and the like) go in
 `sdkconfig.local`, which is git-ignored and applied when `sdkconfig` is created (run
 `idf.py fullclean` after editing it).
 
+To build exactly as CI does (pinned `espressif/idf:v5.5.6` container, needs Docker):
+
+```sh
+tools/ci_build.sh
+```
+
 ## Host tests
 
 The pure-logic modules (`components/pl_core`) are unit-tested on the host with ASan/UBSan:
