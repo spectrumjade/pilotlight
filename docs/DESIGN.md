@@ -661,6 +661,15 @@ The submodule always points at a commit that exists on the fork's `pilotlight` b
 
 ---
 
+### Candidate: zero-copy WireGuard receive (`CONFIG_ML_ZERO_COPY_WG`), off for now
+Removes a per-packet internal-RAM allocation and a queue hop on the receive path (every routed
+packet), but moves decryption onto `tcpip_thread` (one core), and its raw UDP PCB is bound to the
+first non-WireGuard netif in `netif_list`. lwIP prepends new netifs, so the rescue SoftAP
+(phase 7) or Ethernet would capture it and WireGuard would stop receiving on the uplink. Plan:
+after phase 4, measure throughput through a subnet route (iperf3, off-LAN client) in both modes
+on hardware; only if zero-copy clearly wins, add a patch binding the PCB to the active uplink
+netif (and re-binding on uplink change), then enable it.
+
 ## 10. Testing
 
 **Host tests** (`test/host`, CMake + ctest, `-Wall -Wextra -Werror -fsanitize=address,undefined`,
