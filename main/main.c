@@ -1,22 +1,31 @@
 /*
  * Pilot Light: app_main only wires modules together.
  *
- * Phase 2 skeleton: boot banner, NVS, board (LED/button). Networking,
- * settings, web UI, OTA and recovery arrive in later phases (docs/DESIGN.md).
+ * Boot order: banner, NVS, settings, board, network stack, uplink
+ * (WiFi), Tailscale manager, serial console. The web UI, OTA and recovery
+ * arrive in later phases (docs/DESIGN.md).
  */
 #include <inttypes.h>
+#include <stdlib.h>
+#include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_app_desc.h"
 #include "esp_chip_info.h"
+#include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_netif.h"
 #include "esp_ota_ops.h"
 #include "esp_psram.h"
 #include "esp_system.h"
 #include "nvs_flash.h"
 #include "microlink.h"
 #include "pl_board.h"
+#include "pl_console.h"
+#include "pl_settings.h"
+#include "pl_ts.h"
+#include "pl_uplink.h"
 
 static const char *TAG = "pilotlight";
 
@@ -49,8 +58,7 @@ static void print_banner(void) {
 
     ESP_LOGI(TAG, "Pilot Light %s (ESP-IDF %s, built %s %s)",
              app->version, app->idf_ver, app->date, app->time);
-    ESP_LOGI(TAG, "Board: %s, device name: %s", pl_board_get()->name,
-             microlink_default_device_name());
+    ESP_LOGI(TAG, "Board: %s", pl_board_get()->name);
     ESP_LOGI(TAG, "Running slot: %s @0x%" PRIx32 " (ota state %d)",
              running ? running->label : "?", running ? running->address : 0, (int)ota_state);
     ESP_LOGI(TAG, "Reset reason: %s", reset_reason_str(esp_reset_reason()));
@@ -70,10 +78,39 @@ static esp_err_t init_nvs(void) {
     } else if (err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         /* Written by a newer ESP-IDF (e.g. after an OTA rollback). Erasing
          * would destroy the settings and Tailscale keys the newer firmware
-         * still needs, so run without NVS instead. Handled in phase 3/7. */
+         * still needs, so run on defaults without NVS instead (settings can't
+         * be saved until the newer firmware is back or a factory reset). */
         ESP_LOGE(TAG, "NVS was written by a newer ESP-IDF; not erasing it");
     }
     return err;
+}
+
+/* LED: solid while Tailscale is connected, slow blink while connecting,
+ * fast blink with no uplink, off if the user turned it off. The BOOT
+ * button is only reported for now (phase 7 gives it actions). */
+static void status_loop(bool led_enabled) {
+    bool was_pressed = false;
+    for (uint32_t tick = 0;; tick++) {
+        pl_ts_status_t ts;
+        pl_ts_get_status(&ts);
+        bool on;
+        if (!led_enabled) {
+            on = false;
+        } else if (ts.running && ts.state == ML_STATE_CONNECTED) {
+            on = true;
+        } else if (pl_uplink_active()) {
+            on = (tick / 5) % 2 == 0;     /* 0.5 s on / 0.5 s off */
+        } else {
+            on = tick % 2 == 0;           /* 0.1 s on / 0.1 s off */
+        }
+        pl_board_led_set(on);
+        bool pressed = pl_board_button_pressed();
+        if (pressed != was_pressed) {
+            ESP_LOGI(TAG, "BOOT button %s", pressed ? "pressed" : "released");
+            was_pressed = pressed;
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
 }
 
 void app_main(void) {
@@ -81,20 +118,32 @@ void app_main(void) {
 
     esp_err_t err = init_nvs();
     if (err != ESP_OK) ESP_LOGE(TAG, "NVS init failed: %s", esp_err_to_name(err));
+    pl_settings_init(err == ESP_OK);
+
+    pl_settings_t *s = malloc(sizeof(*s));
+    if (!s) abort();
+    pl_settings_get(s);
+    esp_log_level_set("*", (esp_log_level_t)s->device.log_level);
+    ESP_LOGI(TAG, "Hostname: %s", s->device.hostname);
 
     ESP_ERROR_CHECK(pl_board_init());
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
 
-    /* Skeleton heartbeat: blink the status LED, report the button. */
-    bool led = false;
-    bool was_pressed = false;
-    for (;;) {
-        led = !led;
-        pl_board_led_set(led);
-        bool pressed = pl_board_button_pressed();
-        if (pressed != was_pressed) {
-            ESP_LOGI(TAG, "BOOT button %s", pressed ? "pressed" : "released");
-            was_pressed = pressed;
-        }
-        vTaskDelay(pdMS_TO_TICKS(500));
+    err = pl_console_start();
+    if (err != ESP_OK) ESP_LOGE(TAG, "Console failed to start: %s", esp_err_to_name(err));
+
+    ESP_ERROR_CHECK(pl_ts_start());
+    if (s->wifi.count == 0) {
+        ESP_LOGW(TAG, "No WiFi network configured. Provision over the serial console, e.g.:");
+        ESP_LOGW(TAG, "  set {\"wifi\":{\"networks\":[{\"ssid\":\"MyWiFi\",\"password\":\"...\"}]}}");
+        ESP_LOGW(TAG, "then: reboot");
     }
+    err = pl_uplink_mgr_start(s);
+    if (err != ESP_OK) ESP_LOGE(TAG, "Uplink failed to start: %s", esp_err_to_name(err));
+
+    bool led = s->device.led;
+    memset(s, 0, sizeof(*s));   /* holds secrets */
+    free(s);
+    status_loop(led);
 }

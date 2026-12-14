@@ -12,7 +12,45 @@ Flash: `idf.py -p <port> flash monitor` (ESP-IDF v5.5.6).
 - [ ] Boot banner shows the version, `Board: Seeed XIAO ESP32-S3`, running slot `ota_0`, and a reset reason.
 - [ ] `PSRAM: 8388608 bytes` (octal PSRAM detected at 80 MHz, no PSRAM errors in the boot log).
 - [ ] Partition table in the boot log matches `partitions.csv` (nvs 64K, otadata, phy_init, nvs_keys, ota_0/ota_1 3584K, coredump 128K).
-- [ ] The user LED (orange, GPIO21) blinks at 1 Hz: confirms the pin and the active-low polarity.
+- [ ] The user LED (orange, GPIO21) works and is active-low. (From phase 3 the pattern follows the status: see below.)
 - [ ] Pressing / releasing BOOT logs `BOOT button pressed` / `released`.
 - [ ] Holding BOOT while pressing RESET still enters the ROM download mode (strapping unaffected).
 - [ ] No brownout or task-watchdog messages during 10 minutes of running.
+
+## Phase 3: settings, WiFi uplink, MicroLink
+
+Provision over the serial console (`idf.py -p <port> monitor`, then type commands; `help` lists them).
+
+Settings store
+- [ ] On an erased device (`idf.py erase-flash`, then flash): logs `No settings stored`, the hostname is `pilotlight-xxxxxx` (last 3 bytes of the STA MAC), and it asks for WiFi.
+- [ ] `settings` prints the defaults; secrets show as `{"set": false}`.
+- [ ] `set {"wifi":{"networks":[{"ssid":"<ssid>","password":"<psk>"}]}}` replies `Saved`; `settings` then shows the password as `{"set": true}`, never its value; the PSK does not appear anywhere in the log.
+- [ ] A bad value is rejected with a path, e.g. `set {"wifi":{"networks":[{"ssid":"x","password":"short"}]}}` → `wifi.networks[0].password: ...`; nothing is saved.
+- [ ] Settings survive `reboot` and a power cycle.
+- [ ] `set {"device":{"log_level":"debug"}}` + `reboot` gives debug logs; `"info"` restores.
+- [ ] `set {"device":{"led":false}}` + `reboot`: LED stays off.
+
+WiFi uplink
+- [ ] With one WPA2 network: connects, `status` shows SSID, IPv4, gateway, RSSI, and an IPv6 link-local address (plus a global one on an IPv6 LAN).
+- [ ] The DHCP server / router shows the device under its hostname.
+- [ ] WPA3-only (SAE) network connects; WPA2/WPA3 transition network connects.
+- [ ] Open network (`"password": ""`) connects.
+- [ ] Hidden network (`"hidden": true`) connects.
+- [ ] Two networks, the first absent: the scan skips it and the second connects without a 30 s wait.
+- [ ] Wrong password: log says `(wrong password?)`, then backoff rounds 2 s, 4 s, 8 s ... capped near 60 s (±20 %).
+- [ ] AP switched off while connected: `Lost "<ssid>"`, reconnects when it is back; `status` shows the uplink down meanwhile.
+- [ ] Country `"US"` / tx_power_dbm 10 are applied (check `esp_wifi` log line or RSSI drop at the AP).
+
+MicroLink
+- [ ] Not provisioned (no WiFi): MicroLink is not started; `status` says `not started (no WiFi configured)`.
+- [ ] No auth key: after WiFi is up, the log prints `Log in to add this device to your tailnet: https://login.tailscale.com/...`; opening it adds the device; state goes to `connected`.
+- [ ] With an auth key (`set {"tailscale":{"auth_key":"tskey-auth-..."}}`): joins without interaction; `status` shows the 100.x address and peers.
+- [ ] A revoked/expired key logs `auth failed` with the hint.
+- [ ] LED: fast blink without uplink, slow blink while Tailscale connects, solid when connected.
+- [ ] Subnet route: `set {"routing":{"subnet_routes":["<lan>/24"]}}` + `reboot`; the admin console shows the route; once approved, a tailnet client reaches a LAN host.
+- [ ] Exit node: `set {"routing":{"exit_node":true}}` + `reboot`; offered in the admin console; once approved, a client using it browses with the LAN's public IP.
+- [ ] Bad route `192.168.1.1/24` is rejected with `did you mean 192.168.1.0/24?`.
+- [ ] Router reboots (DHCP may give a new address): `Network changed: rebinding MicroLink`, the tailnet address keeps working without a device reboot.
+- [ ] Headscale: `ctrl_host` + `ctrl_noise_key` set; joins the Headscale server.
+- [ ] `max_peers` and `priority_peer` honoured on a tailnet with more peers than the limit.
+- [ ] 24 h soak: no reboots, heap minimum (`status`) stable.

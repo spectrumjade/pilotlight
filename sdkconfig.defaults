@@ -83,3 +83,6 @@ CONFIG_ML_PRIORITY_PEER_IP=""
 
 # --- Logging ---------------------------------------------------------------------
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+# Compile every level in (+~46 KB) so the runtime device.log_level setting
+# can raise logging to debug/verbose; the default stays info.
+CONFIG_LOG_MAXIMUM_LEVEL_VERBOSE=y

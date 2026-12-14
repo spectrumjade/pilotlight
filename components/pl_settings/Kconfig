@@ -1,0 +1,26 @@
+menu "Pilot Light defaults (empty device)"
+
+    comment "Defaults only: runtime settings live in NVS and are set from the web UI."
+    comment "Never put credentials in sdkconfig."
+
+    config PL_DEFAULT_HOSTNAME_PREFIX
+        string "Hostname prefix"
+        default "pilotlight"
+        help
+            The device hostname defaults to <prefix>-<last 3 MAC bytes>, e.g.
+            pilotlight-a1b2c3. Lowercase letters, digits and '-'.
+
+    config PL_DEFAULT_MAX_PEERS
+        int "Max tailnet peers"
+        range 1 64
+        default 32
+
+    config PL_DEFAULT_WEB_LAN
+        bool "Serve the web UI on the LAN"
+        default y
+
+    config PL_DEFAULT_WEB_TAILNET
+        bool "Serve the web UI on the tailnet address"
+        default y
+
+endmenu

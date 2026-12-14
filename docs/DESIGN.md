@@ -312,8 +312,10 @@ Rules:
 - **Writes are patches** (JSON merge-patch, RFC 7396) against the current settings. Then:
   migrate → validate → classify (§7.1) → apply.
 - **Secrets** (`wifi.networks[].password`, `tailscale.auth_key`) are never returned by the API.
-  Reads show `"password": {"set": true}`. In a patch, an absent secret keeps the stored value
-  (WiFi entries are matched by SSID), `""` clears it, and a string sets it.
+  Reads show `"password": {"set": true}`. A secret that is absent, or sent back in that
+  `{"set": ...}` form, keeps the stored value (WiFi entries are matched by SSID, so reordering
+  the list or editing another field keeps each password; a renamed SSID gets none). `""`
+  clears it, so does `null` in a patch (RFC 7396: reset to default), and a string sets it.
 - **Migration:** `pl_settings_migrate(json)` applies `v1→v2→…` steps in order. Unknown fields
   are dropped with a warning. A document with `v` newer than the firmware is **refused**; on a
   downgrade the device boots from `lkg` if that is compatible, otherwise into provisioning.
@@ -597,6 +599,14 @@ credentials, so the Tailscale key is entered on the device page that Improv retu
 A `web/install/` manifest for ESP Web Tools is added in phase 8 (served from GitHub Pages: the
 user's choice, later).
 
+### 8.2a Serial console
+A line-based console on the same USB Serial/JTAG port: `help`, `status`, `settings` (redacted),
+`set <json merge-patch>` (validated like the API, saved, applied at the next boot), `reboot`.
+It came first (phase 3), so a device can be provisioned before the web UI exists, and stays as a
+bench tool. It asks for no password: whoever holds the USB port can reflash the device anyway.
+It never prints secrets, and `set` lines are not logged. Improv frames (§8.2) are told apart
+from console lines by their `IMPROV` header when Improv arrives in phase 7.
+
 ### 8.3 Button and LED
 BOOT (GPIO0, active-low with the internal pull-up; it is a strapping pin, so a hold *during
 reset* enters the ROM bootloader, which is expected and documented):
@@ -687,3 +697,6 @@ verified by build or host tests only.
   HTML/JS.
 - **D6. ESP-IDF:** v5.5.6.
 - **D7. Workflow:** one commit per phase, directly on `main`.
+- **D8. Serial console** (phase 3, §8.2a): added so the firmware is usable before the web UI.
+  Settings changes made there take effect after a reboot until the runtime-apply path of §7.1
+  exists. Every log level is compiled in (+~46 KB) so `device.log_level` can raise it at runtime.

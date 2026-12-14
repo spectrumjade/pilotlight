@@ -1,5 +1,7 @@
 idf_component_register(
-    SRCS "main.c"
+    SRCS "main.c" "pl_console.c"
     INCLUDE_DIRS "."
-    REQUIRES pl_board pl_core microlink nvs_flash esp_system app_update esp_app_format esp_psram
+    REQUIRES pl_board pl_core pl_settings pl_uplink pl_ts microlink json
+             nvs_flash esp_system esp_netif esp_event esp_timer app_update
+             esp_app_format esp_psram esp_driver_usb_serial_jtag
 )
