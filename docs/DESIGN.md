@@ -525,8 +525,13 @@ to the rescue AP.
 - **Captive portal:** DHCP offers the device as router and DNS (phones only show the portal sheet
   when they have a gateway); the `pl_dns` task answers every A query with 192.168.4.1; HTTP
   redirects as in §6.1. The forwarding guard keeps AP clients to the device itself.
-- **Off:** a provisioning or recovery AP turns off once Tailscale has been connected for 60 s; a
-  manual one after 30 min with nobody joined. Manual activation isn't kept across a restart.
+- **Off:** a setup or recovery AP turns off once Tailscale has been connected for 60 s. A setup AP
+  also turns off once WiFi has been up for 60 s and nobody has been joined to it for 60 s (WiFi set
+  over Improv or the console, or the person who used the setup page has left); someone still
+  joined keeps it on while Tailscale waits for a login. A recovery AP keeps the Tailscale rule
+  only, since working WiFi says nothing about what failed (`pl_rescue_ap_off_in()` in
+  `pl_core/pl_ladder.c`). A manual AP turns off after 30 min with nobody joined. Manual activation
+  isn't kept across a restart.
 
 ### 9.2 First setup
 

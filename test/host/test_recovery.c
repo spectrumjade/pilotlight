@@ -381,10 +381,35 @@ static void test_improv(void) {
     PL_CHECK_EQ_U(pl_improv_build_result(1, bs, 1, buf), 0);
 }
 
+static void test_rescue_ap_off(void) {
+    const uint32_t K = PL_RESCUE_AP_KEEP;
+    /* nothing working yet: no deadline */
+    PL_CHECK_EQ_U(pl_rescue_ap_off_in(true, 0, 0, 500), K);
+    PL_CHECK_EQ_U(pl_rescue_ap_off_in(false, 0, 0, 500), K);
+    /* Tailscale connected: any AP goes after a minute */
+    PL_CHECK_EQ_U(pl_rescue_ap_off_in(false, 1, 100, 500), 59);
+    PL_CHECK_EQ_U(pl_rescue_ap_off_in(false, 60, 100, 0), 0);
+    PL_CHECK_EQ_U(pl_rescue_ap_off_in(true, 60, 100, 0), 0);
+    /* recovery AP: working WiFi alone isn't enough */
+    PL_CHECK_EQ_U(pl_rescue_ap_off_in(false, 0, 1000, 1000), K);
+    /* setup AP, WiFi set over Improv: nobody joined, off a minute after WiFi is up */
+    PL_CHECK_EQ_U(pl_rescue_ap_off_in(true, 0, 1, 300), 59);
+    PL_CHECK_EQ_U(pl_rescue_ap_off_in(true, 0, 60, 300), 0);
+    /* setup AP with someone joined: stays (waiting for Tailscale) */
+    PL_CHECK_EQ_U(pl_rescue_ap_off_in(true, 0, 1000, 0), K);
+    /* ... until a minute after they leave */
+    PL_CHECK_EQ_U(pl_rescue_ap_off_in(true, 0, 1000, 10), 50);
+    PL_CHECK_EQ_U(pl_rescue_ap_off_in(true, 0, 1000, 60), 0);
+    /* the sooner of the two rules wins */
+    PL_CHECK_EQ_U(pl_rescue_ap_off_in(true, 50, 30, 400), 10);
+    PL_CHECK_EQ_U(pl_rescue_ap_off_in(true, 10, 55, 400), 5);
+}
+
 int main(void) {
     PL_TEST_RUN(test_boot);
     PL_TEST_RUN(test_ladder);
     PL_TEST_RUN(test_revert);
+    PL_TEST_RUN(test_rescue_ap_off);
     PL_TEST_RUN(test_led);
     PL_TEST_RUN(test_improv);
     PL_TEST_DONE();

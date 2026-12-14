@@ -156,3 +156,17 @@ void pl_revert_confirm(pl_revert_t *r) {
 void pl_revert_clear(pl_revert_t *r) {
     memset(r, 0, sizeof(*r));
 }
+
+static uint32_t left_of(uint32_t elapsed) {
+    return elapsed >= PL_RESCUE_AP_SETTLE_S ? 0 : PL_RESCUE_AP_SETTLE_S - elapsed;
+}
+
+uint32_t pl_rescue_ap_off_in(bool setup, uint32_t connected_for, uint32_t uplink_for, uint32_t quiet_for) {
+    uint32_t left = connected_for ? left_of(connected_for) : PL_RESCUE_AP_KEEP;
+    if (setup && uplink_for && quiet_for) {
+        uint32_t a = left_of(uplink_for), b = left_of(quiet_for);
+        uint32_t t = a > b ? a : b;
+        if (t < left) left = t;
+    }
+    return left;
+}

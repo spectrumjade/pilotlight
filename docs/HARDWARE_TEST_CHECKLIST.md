@@ -125,8 +125,9 @@ Timings shortened for the tests (revert window and ladder at their minimums), th
 
 - [x] Rescue AP on from the API: on (manual, off in 30 min) while WiFi and Tailscale stay up.
 - [ ] Joined from a phone: the captive-portal sheet opens the device page; login works there.
-- [ ] First setup on the AP (after a factory reset): network scan, save, progress, the AP goes off a minute after Tailscale connects, the chosen admin password works.
-- [ ] Improv Serial from ESP Web Tools / improv-wifi.com: device info, network list, set WiFi, URL reported.
+- [ ] First setup on the AP (after a factory reset): network scan, save, progress; with the phone still joined, the AP stays until a minute after Tailscale connects (or a minute after the phone leaves); the chosen admin password works.
+- [x] Flash from the browser with ESP Web Tools (merged image at offset 0, erase ticked), then WiFi over Improv Serial in the same dialog: flashed cleanly, WiFi set, connected.
+- [ ] After WiFi is set over Improv, the setup AP turns off about a minute after WiFi connects without a restart (it used to stay on until Tailscale connected).
 - [ ] BOOT held 5 s → rescue AP (LED 4 Hz from 5 s); 15 s → factory reset (10 Hz from 15 s); a short press does nothing.
 - [ ] LED patterns by eye: heartbeat when connected, 1 Hz while connecting, double blink without WiFi settings, triple blink when a login is needed, 4 Hz with the rescue AP on; `device.led = false` turns off the heartbeat and connecting blink.
 

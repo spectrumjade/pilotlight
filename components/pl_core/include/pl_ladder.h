@@ -131,6 +131,20 @@ void pl_revert_confirm(pl_revert_t *r);
 
 void pl_revert_clear(pl_revert_t *r);
 
+/* ---- when a setup or recovery access point turns off ---- */
+
+/* Any such AP goes once Tailscale has been connected for PL_RESCUE_AP_SETTLE_S
+ * (time to read the result). The setup AP (`setup`) also goes once the uplink
+ * has been up and nobody has been joined to the AP for that long each: WiFi
+ * was set over Improv or the console, or whoever used the setup page has left.
+ * The recovery AP doesn't: working WiFi says nothing about what failed.
+ * connected_for / uplink_for: seconds, 0 = not connected / not up.
+ * quiet_for: seconds since a client was last joined, 0 = one is joined now.
+ * Returns the seconds left, 0 = off now, PL_RESCUE_AP_KEEP = no deadline. */
+#define PL_RESCUE_AP_SETTLE_S 60
+#define PL_RESCUE_AP_KEEP     UINT32_MAX
+uint32_t pl_rescue_ap_off_in(bool setup, uint32_t connected_for, uint32_t uplink_for, uint32_t quiet_for);
+
 #ifdef __cplusplus
 }
 #endif

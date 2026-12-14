@@ -34,7 +34,6 @@ static const char *TAG = "pl_recovery";
 
 #define NS_SYS          "pl_sys"
 #define NS_CFG          "pl_cfg"
-#define AP_AFTER_CONNECTED_S   60
 #define AP_MANUAL_S            (30 * 60)
 #define PEND_SAVE_EVERY_S      10
 
@@ -61,6 +60,7 @@ static pl_ap_reason_t s_ap_reason;
 static bool s_ap_manual;
 static uint32_t s_ap_manual_since;
 static uint32_t s_ap_off_in;
+static uint32_t s_ap_client_seen;         /* when a client was last joined to the AP */
 static char s_ap_ssid[33];
 static char s_ap_psk[13];
 static TaskHandle_t s_task;
@@ -511,7 +511,7 @@ esp_err_t pl_recovery_rescue_ap(bool on) {
 }
 
 /* Lock held. */
-static void ap_step(bool provisioned, bool connected, uint32_t connected_for, uint32_t now) {
+static void ap_step(bool provisioned, uint32_t connected_for, uint32_t uplink_for, uint32_t now) {
     pl_ap_reason_t want = PL_AP_OFF;
     s_ap_off_in = 0;
     if (s_safe) {
@@ -519,12 +519,15 @@ static void ap_step(bool provisioned, bool connected, uint32_t connected_for, ui
     } else if (!provisioned) {
         want = PL_AP_PROVISIONING;
     } else if (s_ap_ladder || s_ap_reason == PL_AP_PROVISIONING) {
-        /* stays until Tailscale has been connected for a minute (time to read the result) */
-        if (connected && connected_for >= AP_AFTER_CONNECTED_S) {
+        bool setup = s_ap_reason == PL_AP_PROVISIONING;
+        if (pl_uplink_wifi_ap_clients() > 0) s_ap_client_seen = now;
+        uint32_t left = pl_rescue_ap_off_in(setup, connected_for, uplink_for, now - s_ap_client_seen);
+        if (left == 0) {
             s_ap_ladder = false;
+            ESP_LOGI(TAG, "%s access point no longer needed", setup ? "Setup" : "Rescue");
         } else {
-            want = s_ap_reason == PL_AP_PROVISIONING ? PL_AP_PROVISIONING : PL_AP_LADDER;
-            if (connected) s_ap_off_in = AP_AFTER_CONNECTED_S - connected_for;
+            want = setup ? PL_AP_PROVISIONING : PL_AP_LADDER;
+            if (left != PL_RESCUE_AP_KEEP) s_ap_off_in = left;
         }
     }
     if (s_ap_manual) {
@@ -647,7 +650,8 @@ static void recovery_task(void *arg) {
             }
             refresh_lkg_state();
         }
-        ap_step(provisioned, connected, connected ? ts->connected_for_s : 0, now);
+        uint32_t connected_for = connected ? (ts->connected_for_s ? ts->connected_for_s : 1) : 0;
+        ap_step(provisioned, connected_for, up ? now - uplink_since + 1 : 0, now);
         unlock();
 
         if (act & PL_LADDER_ML_RESTART) {
