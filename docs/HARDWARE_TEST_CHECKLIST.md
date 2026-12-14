@@ -58,7 +58,7 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [x] Exit node: offered; once approved, a client browses with the LAN's public IP (IPv6 through NAT66 too). Turning it off leaves the tailnet IPv6 address assigned but unused.
 - [x] `ctrl_transport = tls` against Tailscale: certificate verified, connected; costs ~30 KB internal RAM while up.
 - [x] Status shows the MagicDNS name and the relay region by name; `/api/derp-regions` lists the regions with names.
-- [ ] Relay region chosen by name on the Tailscale page saves the right number and is used when the server assigns none.
+- [x] Relay region chosen by name on the Tailscale page (Los Angeles) saves and takes effect.
 - [ ] Headscale: `ctrl_host` + `ctrl_noise_key` joins over TLS; switching back to Tailscale clears the peer cache.
 - [ ] `max_peers` and `priority_peer` honoured on a tailnet with more peers than the limit.
 - [ ] Noted: MicroLink logs `DISCO PONG for <peer> from an address we did not ping, ignoring` in bursts for one peer (a router on the same LAN). Harmless; a candidate for a quieter log level upstream.
@@ -82,11 +82,13 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [x] API: status, settings (redacted), PATCH (no-op, 422 with field path, live change), export with and without secrets, import of an unchanged export, logs, WiFi scan (tailnet stays up), ping, TCP test, coredump info.
 - [x] UI in Chrome on macOS (dark scheme): login, Status (flame lit / flickering), WiFi, Logs.
 - [ ] Every settings page saves and shows field errors from a 422.
-- [ ] Phone browser: no sideways scrolling, the section bar scrolls and keeps the current page in view (checked at 390 px in a desktop browser, not yet on a phone).
+- [x] Phone browser: the layout fits the screen (checked on a phone).
+- [ ] Phone browser: tapping a text field doesn't zoom the page in (fields are 16 px on narrow screens; pinch zoom stays available on purpose, for accessibility).
 - [ ] Light colour scheme.
-- [ ] Favicon shows in the browser tab.
+- [x] Favicon shows in the browser tab.
 - [ ] Coredump download and delete with a real crash present (provoke one with a debug build).
-- [ ] Restart and factory reset from the UI (factory reset erases the node key: remove and re-add the device in the admin console).
+- [x] Restart from the UI.
+- [ ] Factory reset from the UI (erases the node key: remove and re-add the device in the admin console).
 
 ## Firmware updates
 

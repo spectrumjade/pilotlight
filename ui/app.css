@@ -150,3 +150,9 @@ a.button { display: inline-block; text-decoration: none; border-radius: var(--r)
   background: var(--panel); color: var(--ink); padding: .45rem .9rem; }
 a.button.primary { background: var(--flame); border-color: var(--flame); color: #fff; font-weight: 560; }
 .select { user-select: all; overflow-wrap: anywhere; }
+
+/* Last, so it wins over the field styles above: iOS Safari zooms in on a focused
+   field smaller than 16 px and stays zoomed. */
+@media (max-width: 760px) {
+  input[type=text], input[type=password], input[type=number], select, textarea { font-size: 16px; }
+}
