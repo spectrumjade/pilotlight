@@ -68,6 +68,7 @@ uint8_t pl_improv_parse_rpc(const pl_improv_frame_t *f, pl_improv_rpc_t *out) {
     case PL_IMPROV_CMD_GET_STATE:
     case PL_IMPROV_CMD_GET_INFO:
     case PL_IMPROV_CMD_GET_NETWORKS:
+    case PL_IMPROV_CMD_NETWORK_STATE:
         return PL_IMPROV_ERR_NONE;
     default:
         return PL_IMPROV_ERR_UNKNOWN_RPC;

@@ -288,15 +288,42 @@ static bool lan_url(char *out, size_t len) {
     return true;
 }
 
+/* The URL the client has from us ("" = it thinks WiFi isn't set up) */
+static char s_improv_url[80];
+
+static void improv_not_connected(void) {
+    s_improv_url[0] = '\0';
+    improv_state(PL_IMPROV_STATE_READY);
+}
+
 static void improv_report_state(uint8_t cmd) {
-    char url[80];
+    char url[sizeof(s_improv_url)];
     if (lan_url(url, sizeof(url))) {
+        strcpy(s_improv_url, url);
         improv_state(PL_IMPROV_STATE_PROVISIONED);
         const char *s[] = { url };
         improv_result(cmd, s, 1);
     } else {
-        improv_state(PL_IMPROV_STATE_READY);
+        improv_not_connected();
     }
+}
+
+/* Asked every few seconds by ESP Web Tools while its menu is open. If things
+ * changed since we last told the client (after an update it first asks while
+ * WiFi is still connecting), correct its state too: that and the URL decide
+ * what the menu offers. A state other than "provisioned" makes it drop the
+ * URL it has. */
+static void improv_report_network(uint8_t cmd) {
+    char url[sizeof(s_improv_url)] = "", flags[4];
+    bool online = lan_url(url, sizeof(url));
+    if (strcmp(url, s_improv_url) != 0) {
+        if (s_improv_url[0]) improv_state(PL_IMPROV_STATE_READY);
+        if (online) improv_state(PL_IMPROV_STATE_PROVISIONED);
+        strcpy(s_improv_url, url);
+    }
+    snprintf(flags, sizeof(flags), "%d", PL_IMPROV_NET_WIFI | (online ? PL_IMPROV_NET_ONLINE : 0));
+    const char *s[] = { flags, url };
+    improv_result(cmd, s, online ? 2 : 1);
 }
 
 /* Put the network first in the list (replacing an entry with its SSID). */
@@ -346,6 +373,9 @@ static void improv_handle(const pl_improv_frame_t *f) {
     case PL_IMPROV_CMD_GET_STATE:
         improv_report_state(rpc.cmd);
         break;
+    case PL_IMPROV_CMD_NETWORK_STATE:
+        improv_report_network(rpc.cmd);
+        break;
     case PL_IMPROV_CMD_GET_INFO: {
         pl_settings_t *s = malloc(sizeof(*s));
         char host[PL_HOSTNAME_MAX + 1] = "pilotlight";
@@ -378,7 +408,7 @@ static void improv_handle(const pl_improv_frame_t *f) {
         if (improv_save_wifi(&rpc) != ESP_OK) {
             memset(&rpc, 0, sizeof(rpc));
             improv_error(PL_IMPROV_ERR_UNKNOWN);
-            improv_state(PL_IMPROV_STATE_READY);
+            improv_not_connected();
             break;
         }
         bool ok = false;
@@ -393,7 +423,7 @@ static void improv_handle(const pl_improv_frame_t *f) {
         } else {
             ESP_LOGW(TAG, "Improv: couldn't connect (the network stays saved; see the log)");
             improv_error(PL_IMPROV_ERR_UNABLE_TO_CONNECT);
-            improv_state(PL_IMPROV_STATE_READY);
+            improv_not_connected();
         }
         break;
     }

@@ -37,7 +37,11 @@ enum {
     PL_IMPROV_CMD_GET_STATE = 0x02,
     PL_IMPROV_CMD_GET_INFO = 0x03,
     PL_IMPROV_CMD_GET_NETWORKS = 0x04,
+    PL_IMPROV_CMD_NETWORK_STATE = 0x07,   /* result: PL_IMPROV_NET_* flags in decimal, then URLs */
 };
+
+#define PL_IMPROV_NET_ONLINE  0x01
+#define PL_IMPROV_NET_WIFI    0x02      /* can use WiFi */
 
 #define PL_IMPROV_FRAME_MAX (6 + 3 + 255 + 1)
 

@@ -350,6 +350,8 @@ static void test_improv(void) {
     PL_CHECK_EQ_U(cmd.cmd, PL_IMPROV_CMD_GET_INFO);
     g.data[0] = 0x42;
     PL_CHECK_EQ_U(pl_improv_parse_rpc(&g, &cmd), PL_IMPROV_ERR_UNKNOWN_RPC);
+    g.data[0] = PL_IMPROV_CMD_NETWORK_STATE;
+    PL_CHECK_EQ_U(pl_improv_parse_rpc(&g, &cmd), PL_IMPROV_ERR_NONE);
     g.data[0] = PL_IMPROV_CMD_GET_STATE;
     g.data[1] = 3;                            /* length disagrees */
     PL_CHECK_EQ_U(pl_improv_parse_rpc(&g, &cmd), PL_IMPROV_ERR_INVALID_RPC);

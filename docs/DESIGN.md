@@ -603,8 +603,11 @@ Tailscale state, login link). Once provisioned, the AP serves the normal UI with
 
 Improv Serial v1 on the USB Serial/JTAG port, shared with the console: frames are recognised by
 their `IMPROV` header and everything else goes to the console. Supported: get state, get device
-info, get WiFi networks, and send WiFi settings (the network goes first in the list; the reply is
-the device's URL once connected, or "unable to connect" after 45 s). Improv carries only WiFi, so
+info, get WiFi networks, get network state, and send WiFi settings (the network goes first in the
+list; the reply is the device's URL once connected, or "unable to connect" after 45 s). ESP Web Tools
+asks for the network state every few seconds while its menu is open; if WiFi or the URL has changed
+since the last answer, a new current state goes out with it, so the menu follows (e.g. after an
+update, when the first question comes while WiFi is still connecting). Improv carries only WiFi, so
 the Tailscale login and admin password are set on the web page it points to.
 
 **First password.** While the admin password is a generated one (first boot, `password reset`), the

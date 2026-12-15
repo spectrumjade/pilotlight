@@ -145,10 +145,12 @@ Timings shortened for the tests (revert window and ladder at their minimums), th
 - [ ] Joined from a phone: the captive-portal sheet opens the device page; login works there.
 - [ ] First setup on the AP (after a factory reset): network scan, save, progress; with the phone still joined, the AP stays until a minute after Tailscale connects (or a minute after the phone leaves); the chosen admin password works.
 - [x] Flash from the browser with ESP Web Tools (merged image at offset 0, erase ticked), then WiFi over Improv Serial in the same dialog: flashed cleanly, WiFi set, connected.
-- [ ] Install page, board with settings, *Erase device* unticked (or *Update*): WiFi, admin password and Tailscale identity are kept, and the new version runs.
-- [ ] Install page, *Erase device* ticked: the board starts unprovisioned.
+- [x] Install page, board with settings, *Update*: WiFi and the Tailscale identity are kept, and the new version runs. (*Erase device* unticked, for a board that isn't recognized: not tried.)
+- [x] Install page, *Erase User Data*: the whole flash is wiped (the other slot too) and the board starts unprovisioned. (*Erase device* ticked, for a board that isn't recognized: not tried.)
 - [x] One-time password link: reported over Improv only while the password is a generated one, logs in, works once; wrong tokens get 403; token and password stay out of the log. (Generated state forced by a test build.)
-- [ ] New board from the install page: after WiFi, *Visit Device* asks for an admin password and logs in; the link then no longer works, and the dialog's next link is the plain address.
+- [x] After a wipe from the install page: WiFi in the dialog, then *Visit Device* asks for an admin password and logs in.
+- [x] Right after an update without erase, Improv answers "ready" until WiFi is up, then corrects the state and reports the URL by itself (replayed with a script).
+- [ ] The same in the ESP Web Tools menu: *Visit Device* and *Change Wi-Fi* appear without a refresh.
 - [ ] Release `-usb.zip` with `esptool write_flash @flash_args`: settings kept.
 - [ ] After WiFi is set over Improv, the setup AP turns off about a minute after WiFi connects without a restart (it used to stay on until Tailscale connected).
 - [ ] BOOT held 5 s → rescue AP (LED 4 Hz from 5 s); 15 s → factory reset (10 Hz from 15 s); a short press does nothing.
