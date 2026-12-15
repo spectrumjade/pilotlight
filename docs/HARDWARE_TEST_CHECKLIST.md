@@ -19,6 +19,7 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [ ] Holding BOOT while pressing RESET still enters the ROM download mode.
 - [ ] No brownout or watchdog messages during 10 minutes of running.
 - [ ] 24 h soak: no restarts, internal heap minimum (`status`) stable.
+- [x] `/api/status` polled flat out for 9 minutes (9,500 requests): no restart (609516d). Repeat after changes to `pl_ota` or anything that maps flash.
 - [ ] Watch for: twice, right after flashing or a quick USB reset, the board's USB serial stopped answering (even esptool couldn't reset it) while the firmware kept running; unplugging fixed it, and repeating the same steps didn't reproduce it. Likely the host's USB link to the S3's USB Serial/JTAG; investigate if it recurs.
 
 ## Settings and console
