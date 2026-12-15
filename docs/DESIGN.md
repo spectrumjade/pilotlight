@@ -32,11 +32,13 @@ components/
                           validation, merge-patch, migration), routes, IP/host/CSRF checks,
                           sessions, login rate limiter, password hashing helpers, log ring,
                           backoff, app-image header parser, boot decision + recovery ladder +
-                          auto-revert, LED patterns + button holds, Improv framing
+                          auto-revert, LED patterns + button holds, Improv framing,
+                          DNS-over-HTTP parsing
   pl_board/               board definitions, LED and button drivers
   pl_settings/            NVS store (cur / lkg / prev / pend / revfrom), change events
   pl_uplink/              uplink manager, WiFi station + rescue AP, forwarding guard, mDNS
   pl_ts/                  MicroLink manager task
+  pl_exitdns/             DNS for clients using the device as their exit node
   pl_web/                 HTTP server, auth/sessions, REST API, embedded UI
   pl_ota/                 firmware upload, strict confirm, rollback detection
   pl_recovery/            boot counting, settings choice at boot, ladder, auto-revert,
@@ -67,6 +69,7 @@ runs. Everything ESP-specific is a thin shell around `pl_core`.
 | `console` | `main` | serial console and Improv on USB Serial/JTAG |
 | `pl_dns` | `pl_recovery` | captive DNS, only while the rescue AP is on |
 | `mdns` | `espressif/mdns` | mDNS responder |
+| `pl_exitdns` | `pl_exitdns` | DNS for exit-node clients (idle unless an exit node) |
 | `pl_ota_ok` | `pl_ota` | only while new firmware is on probation |
 
 Two `esp_event` bases on the default loop: `PL_SETTINGS_EVENT` (settings changed, with
@@ -75,7 +78,7 @@ Two `esp_event` bases on the default loop: `PL_SETTINGS_EVENT` (settings changed
 
 **Boot order** (`main/main.c`): log ring → banner → NVS → OTA state (`pl_ota_init`, so recovery
 knows about a rollback) → `pl_recovery_boot` (counts the boot and loads the settings it picks) →
-admin password → board → netif and event loop → console → `pl_ts` → uplink → mDNS → web server →
+admin password → board → netif and event loop → console → `pl_ts` → uplink → mDNS → exit-node DNS → web server →
 OTA confirm watcher → recovery task → LED/button loop.
 
 ### 3.2 Uplinks
@@ -148,7 +151,7 @@ the `PL_DEFAULT_*` Kconfig options (hostname prefix, max peers, web toggles).
 | `tailscale.ctrl_transport` (`auto`/`tls`/`plain`) | `ctrl_transport` (fork patch) |
 | `tailscale.streaming_map_fetch` | `streaming_map_fetch` |
 | `tailscale.derp_region` (0 = automatic) | `derp_region` (fork patch) |
-| `routing.*` | `advertise_routes` |
+| `routing.*` | `advertise_routes`; `exit_dns_port` with the exit node (fork patch, §4.6) |
 
 `ctrl_transport = auto` means plain HTTP on port 80 to Tailscale's own server (the Noise protocol
 encrypts it anyway) and TLS on 443 to a custom server, since self-hosted servers usually sit behind
@@ -180,6 +183,32 @@ is up. `derp_region` is a fallback: when the control server assigns a home regio
 - **MagicDNS**: the device's name in the tailnet comes from the control server (MicroLink
   `microlink_get_self_dns_name()`) and can differ from the hostname setting (e.g. `-1` added for a
   duplicate). The web Host check accepts it (§6.2) and Status shows it.
+
+### 4.6 DNS for exit-node clients
+
+A Tailscale client that uses an exit node sends **all** its DNS to that node whenever the node's
+capability version is 26 or later (MicroLink's is), as an HTTP POST of the raw query to
+`/dns-query` on the node's PeerAPI address. Without a service there, such clients have no DNS
+unless the tailnet has a global nameserver marked "Use with exit node".
+
+`pl_exitdns` is that service: TCP port 8053 on the tailnet IPv4 address only, and only while the
+device runs as an exit node. MicroLink advertises the port as the `peerapi4` service (fork patch).
+Queries go over UDP to the DNS servers the uplink got by DHCP, so names local to that network
+resolve too: up to 3 tries in 4.5 s, alternating between two servers, then `504`, which the client
+reports as SERVFAIL. 6 connections at a time; further ones wait, and an idle one gives way.
+Truncated answers are passed on as they are (no retry over TCP).
+
+As with Tailscale's PeerAPI, the packet filter lets every peer connect to this port, and the
+service decides: a client is served only if the tailnet policy lets it reach `0.0.0.0` on TCP
+port 53, which `autogroup:internet` includes; others get `403`. Counters are in `/api/status`
+(`tailscale.exit_dns`).
+
+### 4.7 The device's own LAN address, seen through its exit node
+
+A client using the device as exit node (or as router for its LAN) can reach the LAN's other hosts,
+but not the device at its own LAN address. lwIP picks the interface for a reply by its source
+address (ESP-IDF's `ip4_route_src_hook`), so the answer leaves over WiFi toward the router instead
+of going back into the tunnel. Use the tailnet address or MagicDNS name.
 
 ---
 
@@ -336,7 +365,7 @@ All JSON. Errors are `{"error": "..."}`, or `422 {"errors": [{path, message}]}` 
 |---|---|
 | `GET /api/health` | `{ok, ts_state, uptime}`; no session. On the rescue AP also `setup`, `provisioned`, `lan_ip`, `ssid`, `auth_url` for the setup page. |
 | `POST /api/login`, `POST /api/logout` | sessions |
-| `GET /api/status` | `device` (hostname, uptime, reset reason, heap, forwarding-guard drops, connection class), `firmware` (§7.2), `tailscale` (state, IPv4/IPv6, `dns_name`, `login_url`, DERP region id/name/connected, advertised routes, peers `[{name, ip, online, direct}]`), `uplink` (SSID, BSSID, RSSI, channel, addresses), `recovery` (failed boots, boot settings, safe mode, pending trial, LKG state, last event, reboot countdown, rescue AP with SSID/password/clients) |
+| `GET /api/status` | `device` (hostname, uptime, reset reason, heap, forwarding-guard drops, connection class), `firmware` (§7.2), `tailscale` (state, IPv4/IPv6, `dns_name`, `login_url`, DERP region id/name/connected, advertised routes, `exit_dns` counters, peers `[{name, ip, online, direct}]`), `uplink` (SSID, BSSID, RSSI, channel, addresses), `recovery` (failed boots, boot settings, safe mode, pending trial, LKG state, last event, reboot countdown, rescue AP with SSID/password/clients) |
 | `GET /api/settings` | current settings, secrets redacted |
 | `PATCH /api/settings` | merge-patch → `{applied, changes, revert_in_s?, needs_confirm?}`; `409` while another change is on trial |
 | `POST /api/settings/confirm` | keep the change on trial now |

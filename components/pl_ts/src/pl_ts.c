@@ -35,6 +35,7 @@ typedef enum {
 static QueueHandle_t s_cmds;
 static SemaphoreHandle_t s_mux;          /* guards s_ml and s_status */
 static microlink_t *s_ml;
+static bool s_exit_node;                 /* s_ml was started as an exit node */
 static pl_ts_status_t s_status;
 static int64_t s_connected_at_us;
 
@@ -111,6 +112,7 @@ static bool build_config(const pl_settings_t *s, microlink_config_t *cfg) {
         s_cfgstr.routes[0] = '\0';
     }
     cfg->advertise_routes = s_cfgstr.routes;   /* "" (not NULL): never the Kconfig fallback */
+    cfg->exit_dns_port = n > 0 && s->routing.exit_node ? PL_TS_EXIT_DNS_PORT : 0;
     return true;
 }
 
@@ -147,6 +149,7 @@ static bool ml_bring_up(void) {
     }
     xSemaphoreTake(s_mux, portMAX_DELAY);
     s_ml = ml;
+    s_exit_node = cfg.exit_dns_port != 0;
     s_status.running = true;
     strlcpy(s_status.advertised_routes, s_cfgstr.routes, sizeof(s_status.advertised_routes));
     xSemaphoreGive(s_mux);
@@ -357,6 +360,22 @@ bool pl_ts_get_dns_name(char *buf, size_t len) {
     strlcpy(buf, s_status.dns_name, len);
     xSemaphoreGive(s_mux);
     return buf[0] != '\0';
+}
+
+uint32_t pl_ts_exit_node_ip(void) {
+    if (!s_mux) return 0;
+    xSemaphoreTake(s_mux, portMAX_DELAY);
+    uint32_t ip = s_ml && s_exit_node ? s_status.vpn_ip : 0;
+    xSemaphoreGive(s_mux);
+    return ip;
+}
+
+bool pl_ts_exit_dns_allowed(uint32_t peer_ip) {
+    if (!s_mux) return false;
+    xSemaphoreTake(s_mux, portMAX_DELAY);
+    bool ok = s_ml && microlink_exit_dns_allowed(s_ml, peer_ip);
+    xSemaphoreGive(s_mux);
+    return ok;
 }
 
 int pl_ts_get_peers(microlink_peer_info_t *out, int max) {

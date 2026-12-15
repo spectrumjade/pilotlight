@@ -15,6 +15,7 @@
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
 #include "pl_diag.h"
+#include "pl_exitdns.h"
 #include "pl_fwd_guard.h"
 #include "pl_ota.h"
 #include "pl_recovery.h"
@@ -231,6 +232,12 @@ static void add_tailscale(cJSON *doc) {
     cJSON_AddNumberToObject(t, "connected_for_s", ts->connected_for_s);
     cJSON_AddStringToObject(t, "advertised_routes", ts->advertised_routes);
     cJSON_AddNumberToObject(t, "peer_count", ts->peer_count);
+    pl_exitdns_stats_t ed;
+    pl_exitdns_get_stats(&ed);
+    cJSON *x = cJSON_AddObjectToObject(t, "exit_dns");
+    cJSON_AddNumberToObject(x, "answered", ed.answered);
+    cJSON_AddNumberToObject(x, "failed", ed.failed);
+    cJSON_AddNumberToObject(x, "refused", ed.refused);
     free(ts);
 
     const int max = 64;

@@ -3,9 +3,9 @@
  *
  * Boot order: log ring, banner, NVS, OTA state, recovery (counts the boot
  * and loads the settings it picks), admin password, board, network stack,
- * serial console, Tailscale manager, uplink (WiFi), mDNS, web server,
- * firmware confirm, recovery ladder. Then the main task runs the LED and
- * button.
+ * serial console, Tailscale manager, uplink (WiFi), mDNS, DNS for
+ * exit-node clients, web server, firmware confirm, recovery ladder. Then the
+ * main task runs the LED and button.
  */
 #include <inttypes.h>
 #include <stdlib.h>
@@ -28,6 +28,7 @@
 #include "pl_board.h"
 #include "pl_console.h"
 #include "pl_diag.h"
+#include "pl_exitdns.h"
 #include "pl_led.h"
 #include "pl_ota.h"
 #include "pl_recovery.h"
@@ -187,6 +188,8 @@ void app_main(void) {
     err = pl_mdns_start(s->device.hostname, s->web.lan);
     if (err != ESP_OK) ESP_LOGW(TAG, "mDNS failed to start (%s): use the address instead of %s.local",
                                 esp_err_to_name(err), s->device.hostname);
+    err = pl_exitdns_start();
+    if (err != ESP_OK) ESP_LOGE(TAG, "DNS for exit-node clients failed to start: %s", esp_err_to_name(err));
     err = pl_web_start();
     if (err != ESP_OK) ESP_LOGE(TAG, "Web server failed to start: %s", esp_err_to_name(err));
     pl_recovery_watch_web(err == ESP_OK);

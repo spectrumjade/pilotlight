@@ -17,6 +17,7 @@ idf_component_register(
          "src/pl_ladder.c"
          "src/pl_led.c"
          "src/pl_improv.c"
+         "src/pl_doh.c"
     INCLUDE_DIRS "include"
     REQUIRES json microlink
 )

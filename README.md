@@ -80,6 +80,9 @@ admin password at any time.
 }
 ```
 
+- **As an exit node,** the device also answers its clients' DNS, using the DNS servers of the
+  network it is on. If the firewall or another device already routes the same subnet, Tailscale
+  sends that subnet's traffic there instead.
 - **Headscale:** set the control server and its Noise public key on the *Tailscale* page (the key
   is at `https://<server>/key?v=131`). A custom server is reached over HTTPS by default.
 

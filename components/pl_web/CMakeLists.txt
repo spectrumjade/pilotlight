@@ -20,7 +20,7 @@ idf_component_register(
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "src"
     REQUIRES esp_http_server
-    PRIV_REQUIRES pl_core pl_settings pl_ts pl_uplink pl_diag pl_ota pl_recovery json nvs_flash mbedtls
+    PRIV_REQUIRES pl_core pl_settings pl_ts pl_uplink pl_diag pl_exitdns pl_ota pl_recovery json nvs_flash mbedtls
                   esp_timer esp_app_format app_update esp_system esp_hw_support esp_wifi
 )
 

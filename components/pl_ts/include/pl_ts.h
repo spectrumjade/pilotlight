@@ -59,6 +59,17 @@ int pl_ts_get_derp_regions(microlink_derp_region_info_t *out, int max);
  * false, with buf empty, if it isn't known (yet). */
 bool pl_ts_get_dns_name(char *buf, size_t len);
 
+/* DNS for clients using the device as exit node (pl_exitdns): advertised to
+ * the tailnet as the PeerAPI port. */
+#define PL_TS_EXIT_DNS_PORT 8053
+
+/* The tailnet IPv4 address (host byte order) while MicroLink runs as an exit
+ * node, else 0. */
+uint32_t pl_ts_exit_node_ip(void);
+
+/* Does the tailnet policy let this peer (IPv4, host byte order) use it? */
+bool pl_ts_exit_dns_allowed(uint32_t peer_ip);
+
 const char *pl_ts_state_name(microlink_state_t st);
 
 #ifdef __cplusplus

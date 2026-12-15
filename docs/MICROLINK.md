@@ -11,7 +11,7 @@ can be sent upstream unchanged.
 | | Commit |
 |---|---|
 | Upstream base | `ebfd26a` (2026-11-26, MicroLink 2.3.0) |
-| Patches on `pilotlight` | `a5bf1b3` P1, `c5888d3` P2, `b655bb8` P3, `676af9c` P5 (below) |
+| Patches on `pilotlight` | `a5bf1b3` P1, `c5888d3` P2, `b655bb8` P3, `676af9c` P5, `dc4ab0a` P6 (below) |
 
 | Patch | What it adds | Used by |
 |---|---|---|
@@ -19,6 +19,7 @@ can be sent upstream unchanged.
 | **P2** `c5888d3` | `CONFIG_ML_CTRL_TLS_SUPPORT` (TLS compiled in, not the default) and `microlink_config_t.ctrl_transport` (default / TLS / plain) | `tailscale.ctrl_transport` |
 | **P3** `b655bb8` | `microlink_get_vpn_ip6()`, `microlink_get_derp_status()` | status (console and web), the web server's tailnet IPv6 check |
 | **P5** `676af9c` | the node's own MagicDNS name and the DERP region names, kept from the netmap: `microlink_get_self_dns_name()`, `microlink_get_derp_regions()` | Host check, Status, relay region by name |
+| **P6** `dc4ab0a` | `microlink_config_t.exit_dns_port`: advertises a DNS service for exit-node clients (`Hostinfo.Services`) and opens its port in the packet filter; `microlink_exit_dns_allowed()` checks a client against the policy | `pl_exitdns` |
 
 (P4 was reserved for recreating the IPv6 DISCO socket in `microlink_rebind()`; not written, see
 docs/BACKLOG.md.)

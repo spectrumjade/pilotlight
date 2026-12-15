@@ -57,6 +57,11 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [x] Reachable over the tailnet: a peer pings the 100.x address.
 - [x] Subnet route: advertised; once approved, a tailnet client (phone on cellular) reaches a LAN host.
 - [x] Exit node: offered; once approved, a client browses with the LAN's public IP (IPv6 through NAT66 too). Turning it off leaves the tailnet IPv6 address assigned but unused.
+- [x] Exit node from a phone on cellular, by IP address: `http://1.1.1.1/cdn-cgi/trace` shows the home IP and a LAN host's page loads (609516d).
+- [x] Exit-node DNS: names resolve on a phone using the device as exit node (95 queries answered, none failed or refused).
+- [ ] Exit-node DNS: names local to the LAN resolve too.
+- [ ] Exit-node DNS under load: many parallel lookups from a tailnet peer all answered, no restart; bad requests refused; port 8053 closed on the LAN address.
+- [ ] Subnet route with no other router advertising the same subnet, exit node off.
 - [x] `ctrl_transport = tls` against Tailscale: certificate verified, connected; costs ~30 KB internal RAM while up.
 - [x] Status shows the MagicDNS name and the relay region by name; `/api/derp-regions` lists the regions with names.
 - [x] Relay region chosen by name on the Tailscale page (Los Angeles) saves and takes effect.

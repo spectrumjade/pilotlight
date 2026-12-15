@@ -15,3 +15,7 @@ Enhancements that aren't built yet. Newest notes at the end of each item.
 - **Zero-copy WireGuard receive.** Off for the reasons in docs/DESIGN.md §10; measure throughput
   through a subnet route first, and enable it only with a patch that binds its socket to the active
   uplink.
+- **Reach the device at its LAN address through its own tunnel.** Replies currently leave over WiFi
+  (docs/DESIGN.md §4.7). Needs a replacement for ESP-IDF's source-route hook that sends answers for
+  tailnet addresses into the tunnel. The tailnet address works, so this is a convenience.
+- **Exit-node DNS over TCP** to the upstream server when an answer comes back truncated.
