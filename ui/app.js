@@ -304,7 +304,7 @@ function Status({ status, error }) {
     <div class="panel"><dl class="facts">
       <dt>Running for</dt><dd>${duration(dev.uptime_s)} <span class="muted">(last start: ${dev.reset_reason})</span></dd>
       <dt>Firmware</dt><dd>${fw.version} <span class="muted">(ESP-IDF ${fw.idf})</span></dd>
-      <dt>Free memory</dt><dd>${kb(dev.heap_internal_free)} internal <span class="muted">(lowest ${kb(dev.heap_internal_min)})</span>, ${kb(dev.heap_psram_free)} PSRAM</dd>
+      <dt>Free memory</dt><dd>${kb(dev.heap_internal_free)} internal <span class="muted">(largest block ${kb(dev.heap_internal_largest)}, lowest since start ${kb(dev.heap_internal_min)})</span>, ${kb(dev.heap_psram_free)} PSRAM</dd>
       <dt>You're connected via</dt><dd>${dev.connection === 'tailnet' ? 'the tailnet' : 'the local network'}</dd>
     </dl></div>`;
 }

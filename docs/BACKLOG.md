@@ -19,3 +19,7 @@ Enhancements that aren't built yet. Newest notes at the end of each item.
   (docs/DESIGN.md §4.7). Needs a replacement for ESP-IDF's source-route hook that sends answers for
   tailnet addresses into the tunnel. The tailnet address works, so this is a convenience.
 - **Exit-node DNS over TCP** to the upstream server when an answer comes back truncated.
+- **Find out why tailnet traffic is relayed (DERP) instead of direct.** Seen with a phone on cellular
+  using the exit node. The device logs `Symmetric NAT detected: port 9415 vs 11152`: the router
+  (OPNsense) gives each destination a different source port. Check its outbound NAT (static port) and
+  NAT-PMP/UPnP first, then MicroLink's NAT detection and endpoint reporting.

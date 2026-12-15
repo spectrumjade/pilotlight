@@ -339,6 +339,8 @@ static esp_err_t h_status(httpd_req_t *req) {
         cJSON_AddNumberToObject(dev, "heap_internal_free", (double)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         cJSON_AddNumberToObject(dev, "heap_internal_min",
                                 (double)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+        cJSON_AddNumberToObject(dev, "heap_internal_largest",
+                                (double)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
         cJSON_AddNumberToObject(dev, "heap_psram_free", (double)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
         cJSON_AddNumberToObject(dev, "forwarding_guard_drops", (double)pl_fwd_guard_drops());
         cJSON_AddStringToObject(dev, "connection", pl_web_class_name(r.cls));

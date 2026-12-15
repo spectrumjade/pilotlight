@@ -123,10 +123,11 @@ static void cmd_status(void) {
     }
     printf("Forwarding guard: %lu packet%s dropped\n", (unsigned long)pl_fwd_guard_drops(),
            pl_fwd_guard_drops() == 1 ? "" : "s");
-    printf("Uptime %llu s, heap free %u internal / %u PSRAM (min internal %u)\n",
+    printf("Uptime %llu s, heap free %u internal / %u PSRAM (internal: largest block %u, min %u)\n",
            (unsigned long long)(esp_timer_get_time() / 1000000),
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
            (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
     static const char *tasks[] = { "main", "pl_ts", "pl_wifi", "console", "sys_evt", "tiT", "httpd", "pl_recovery",
                                    "pl_dns", "mdns", "pl_exitdns" };
