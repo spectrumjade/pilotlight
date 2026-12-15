@@ -67,7 +67,7 @@ jobs:
           ls "pilotlight-$VERSION.bin" "pilotlight-$VERSION-usb.zip" "pilotlight-$VERSION.elf"
       - name: Write the notes
         run: |
-          site="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/"
+          site="https://pilotlight.gerace.dev/"
           {
             if [ "$PRERELEASE" = false ]; then
               echo "**New board, or over USB:** [install it from your browser]($site)."

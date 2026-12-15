@@ -16,7 +16,7 @@ is also its serial console.
 
 ## Installing
 
-Open the [install page](https://spectrumjade.github.io/pilotlight/) in Chrome or Edge on a computer,
+Open the [install page](https://pilotlight.gerace.dev/) in Chrome or Edge on a computer,
 plug in the board and follow the steps. On a board that already runs Pilot Light, leave
 *Erase device* unticked to keep its settings.
 

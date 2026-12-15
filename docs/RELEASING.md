@@ -48,7 +48,8 @@ A release that has been published is not replaced: fix it with a new patch versi
 ## Install page
 
 `pages.yml` publishes `site/` with the latest release's images to GitHub Pages, after each release
-and when the page changes. It needs *Settings › Pages › Source: GitHub Actions* once. The images and
+and when the page changes. Its address is <https://pilotlight.gerace.dev/>, the custom domain set in
+*Settings › Pages* (a CNAME to `spectrumjade.github.io`; no `CNAME` file is needed). The images and
 ESP Web Tools (pinned in `tools/build_site.py`) are served from the page itself.
 
 **Flashing without erasing keeps the settings.** Three things together make sure of that:
