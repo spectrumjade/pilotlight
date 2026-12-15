@@ -5,7 +5,7 @@
   pilotlight-<version>-usb.zip   the images for a USB flash, each with its own offset, and the
                                  ESP Web Tools manifest.json the install page uses
   pilotlight-<version>.elf       symbols, to decode crash reports
-  THIRD_PARTY_LICENSES.txt, SHA256SUMS
+  LICENSE, THIRD_PARTY_LICENSES.txt, SHA256SUMS
 
 There is deliberately no single merged image: its filler would overwrite the
 settings between the partitions. Packaging fails if a part touches a partition
@@ -117,6 +117,8 @@ def main():
     shutil.copy(os.path.join(a.build, "pilotlight.elf"), base + ".elf")
     licenses = os.path.join(a.build, "THIRD_PARTY_LICENSES.txt")
     shutil.copy(licenses, a.out)
+    own_license = os.path.join(here, "LICENSE")
+    shutil.copy(own_license, a.out)
     with zipfile.ZipFile(base + "-usb.zip", "w", zipfile.ZIP_DEFLATED) as z:
         for off, p in files:
             z.write(os.path.join(a.build, p), os.path.basename(p))
@@ -124,6 +126,7 @@ def main():
         z.writestr("flash_args", " ".join(flash["write_flash_args"]) + "\n" +
                    "".join(f"0x{off:x} {name}\n" for name, off, _ in parts))
         z.write(licenses, "THIRD_PARTY_LICENSES.txt")
+        z.write(own_license, "LICENSE")
     names = sorted(os.listdir(a.out))
     with open(os.path.join(a.out, "SHA256SUMS"), "w") as out:
         for n in names:

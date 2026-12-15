@@ -43,7 +43,7 @@ A release that has been published is not replaced: fix it with a new patch versi
 | `pilotlight-<version>.bin` | updating a running board (web UI, `tools/pl_ota_push.py`) |
 | `pilotlight-<version>-usb.zip` | flashing over USB: the images, `flash_args`, the install page's manifest |
 | `pilotlight-<version>.elf` | decoding crash reports |
-| `THIRD_PARTY_LICENSES.txt`, `SHA256SUMS` | |
+| `LICENSE`, `THIRD_PARTY_LICENSES.txt`, `SHA256SUMS` | |
 
 ## Install page
 

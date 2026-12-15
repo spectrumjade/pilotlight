@@ -176,3 +176,8 @@ CI runs these tests and the firmware build on every push.
 - [docs/MICROLINK.md](docs/MICROLINK.md): the MicroLink fork and how to update it
 - [docs/HARDWARE_TEST_CHECKLIST.md](docs/HARDWARE_TEST_CHECKLIST.md): what needs a real board
 - [docs/BACKLOG.md](docs/BACKLOG.md): enhancements not built yet
+
+## License
+
+[MIT](LICENSE). The firmware contains third-party software under its own licenses; each release
+includes their texts (`THIRD_PARTY_LICENSES.txt`). Not affiliated with Tailscale Inc.
