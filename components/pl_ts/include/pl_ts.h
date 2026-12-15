@@ -30,6 +30,9 @@ typedef struct {
     uint8_t vpn_ip6[16];
     uint16_t derp_region;              /* home DERP region in use, 0 before the netmap */
     bool derp_connected;
+    const char *portmap_method;        /* "PCP", "NAT-PMP" or "UPnP"; NULL: the router forwards no port */
+    uint32_t portmap_ip;               /* the public address it forwards, host byte order */
+    uint16_t portmap_port;
     int peer_count;
     uint32_t connected_for_s;          /* 0 if not CONNECTED */
     uint32_t init_failures;

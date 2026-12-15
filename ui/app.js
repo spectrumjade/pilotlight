@@ -279,6 +279,7 @@ function Status({ status, error }) {
       <dt>Tailnet IPv6</dt><dd>${ts.ipv6 ? html`${ts.ipv6}${!ts.ipv6_in_use && html` <span class="muted">(assigned, unused without an exit node or IPv6 route)</span>`}` : '–'}</dd>
       <dt>Advertising</dt><dd>${describeRoutes(ts.advertised_routes)}</dd>
       <dt>Relay (DERP)</dt><dd>${ts.derp_region ? `${ts.derp_region_name || `region ${ts.derp_region}`}, ${ts.derp_connected ? 'connected' : 'not connected'}` : '–'}</dd>
+      <dt>Router port</dt><dd>${ts.port_mapping ? `${ts.port_mapping.ip}:${ts.port_mapping.port}, forwarded by ${ts.port_mapping.method}` : 'not forwarded'}</dd>
     </dl></div>
 
     <h2>Network</h2>

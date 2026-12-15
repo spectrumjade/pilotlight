@@ -227,6 +227,14 @@ static void add_tailscale(cJSON *doc) {
     cJSON_AddNumberToObject(t, "derp_region", ts->derp_region);
     add_region_name(t, ts->derp_region);
     cJSON_AddBoolToObject(t, "derp_connected", ts->derp_connected);
+    if (ts->portmap_method) {
+        cJSON *m = cJSON_AddObjectToObject(t, "port_mapping");
+        cJSON_AddStringToObject(m, "method", ts->portmap_method);
+        add_ipv4(m, "ip", ts->portmap_ip);
+        cJSON_AddNumberToObject(m, "port", ts->portmap_port);
+    } else {
+        cJSON_AddNullToObject(t, "port_mapping");
+    }
     if (ts->dns_name[0]) cJSON_AddStringToObject(t, "dns_name", ts->dns_name);
     else cJSON_AddNullToObject(t, "dns_name");
     cJSON_AddNumberToObject(t, "connected_for_s", ts->connected_for_s);

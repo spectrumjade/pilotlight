@@ -152,6 +152,7 @@ the `PL_DEFAULT_*` Kconfig options (hostname prefix, max peers, web toggles).
 | `tailscale.streaming_map_fetch` | `streaming_map_fetch` |
 | `tailscale.derp_region` (0 = automatic) | `derp_region` (fork patch) |
 | `routing.*` | `advertise_routes`; `exit_dns_port` with the exit node (fork patch, §4.6) |
+| (always) | `port_mapping` (fork patch, §4.8) |
 
 `ctrl_transport = auto` means plain HTTP on port 80 to Tailscale's own server (the Noise protocol
 encrypts it anyway) and TLS on 443 to a custom server, since self-hosted servers usually sit behind
@@ -221,10 +222,16 @@ offers its peers these addresses, and probes all of theirs, every 15 s while rel
 - **Public IPv4 address and port** from STUN. Useless if the NAT picks a different port per
   destination (logged as `Symmetric NAT detected`). The public address with port 51820 is then
   offered too, which works if the router forwards UDP 51820 to the device.
+- **A port the router forwards**, if it grants one. MicroLink asks the default gateway for UDP 51820
+  (or another external port if that is taken) by PCP, then NAT-PMP, then UPnP. This works behind a
+  difficult IPv4 NAT. Only the gateway's answers count, and a router that has no public address
+  itself (double NAT) is not used. Leases last 2 h and are renewed every 15 min, so a restarted
+  router is asked again; they aren't removed on stop but run out. Only the WireGuard/DISCO socket is
+  reachable through the port. Status shows it as "Router port" (`tailscale.port_mapping`). There is
+  no setting to turn it off.
 
 An address a peer's probe arrives from is tried as well. With a difficult NAT at both ends, no IPv6
-and no forwarded port, traffic stays relayed. Ports are not requested from the router (NAT-PMP, PCP,
-UPnP).
+and no forwarded port, traffic stays relayed.
 
 ---
 
@@ -381,7 +388,7 @@ All JSON. Errors are `{"error": "..."}`, or `422 {"errors": [{path, message}]}` 
 |---|---|
 | `GET /api/health` | `{ok, ts_state, uptime}`; no session. On the rescue AP also `setup`, `provisioned`, `lan_ip`, `ssid`, `auth_url` for the setup page. |
 | `POST /api/login`, `POST /api/logout` | sessions |
-| `GET /api/status` | `device` (hostname, uptime, reset reason, heap, forwarding-guard drops, connection class), `firmware` (§7.2), `tailscale` (state, IPv4/IPv6, `dns_name`, `login_url`, DERP region id/name/connected, advertised routes, `exit_dns` counters, peers `[{name, ip, online, direct}]`), `uplink` (SSID, BSSID, RSSI, channel, addresses), `recovery` (failed boots, boot settings, safe mode, pending trial, LKG state, last event, reboot countdown, rescue AP with SSID/password/clients) |
+| `GET /api/status` | `device` (hostname, uptime, reset reason, heap, forwarding-guard drops, connection class), `firmware` (§7.2), `tailscale` (state, IPv4/IPv6, `dns_name`, `login_url`, DERP region id/name/connected, advertised routes, `port_mapping` `{method, ip, port}` or null, `exit_dns` counters, peers `[{name, ip, online, direct}]`), `uplink` (SSID, BSSID, RSSI, channel, addresses), `recovery` (failed boots, boot settings, safe mode, pending trial, LKG state, last event, reboot countdown, rescue AP with SSID/password/clients) |
 | `GET /api/settings` | current settings, secrets redacted |
 | `PATCH /api/settings` | merge-patch → `{applied, changes, revert_in_s?, needs_confirm?}`; `409` while another change is on trial |
 | `POST /api/settings/confirm` | keep the change on trial now |

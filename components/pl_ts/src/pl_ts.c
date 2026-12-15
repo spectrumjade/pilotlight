@@ -113,6 +113,7 @@ static bool build_config(const pl_settings_t *s, microlink_config_t *cfg) {
     }
     cfg->advertise_routes = s_cfgstr.routes;   /* "" (not NULL): never the Kconfig fallback */
     cfg->exit_dns_port = n > 0 && s->routing.exit_node ? PL_TS_EXIT_DNS_PORT : 0;
+    cfg->port_mapping = true;
     return true;
 }
 
@@ -171,6 +172,7 @@ static void ml_tear_down(void) {
     s_status.connected_for_s = 0;
     s_status.derp_region = 0;
     s_status.derp_connected = false;
+    s_status.portmap_method = NULL;
     s_status.auth_url[0] = '\0';
     s_status.advertised_routes[0] = '\0';
     xSemaphoreGive(s_mux);
@@ -216,6 +218,9 @@ static void poll_state(void) {
     uint16_t derp_region = 0;
     bool derp_connected = false;
     microlink_get_derp_status(s_ml, &derp_region, &derp_connected);
+    uint32_t map_ip = 0;
+    uint16_t map_port = 0;
+    const char *map_method = microlink_get_port_mapping(s_ml, &map_ip, &map_port);
     char url[MICROLINK_AUTH_URL_MAX] = "";
     if (st == ML_STATE_NEEDS_LOGIN) microlink_get_auth_url(s_ml, url, sizeof(url));
     char dns[sizeof(s_status.dns_name)];
@@ -232,6 +237,9 @@ static void poll_state(void) {
     if (has_ip6) memcpy(s_status.vpn_ip6, ip6, 16);
     s_status.derp_region = derp_region;
     s_status.derp_connected = derp_connected;
+    s_status.portmap_method = map_method;
+    s_status.portmap_ip = map_ip;
+    s_status.portmap_port = map_port;
     strlcpy(s_status.auth_url, url, sizeof(s_status.auth_url));
     if (dns[0]) strlcpy(s_status.dns_name, dns, sizeof(s_status.dns_name));
     if (st == ML_STATE_CONNECTED && prev != ML_STATE_CONNECTED) s_connected_at_us = esp_timer_get_time();

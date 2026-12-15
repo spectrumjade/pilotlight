@@ -100,6 +100,10 @@ static void cmd_status(void) {
             printf("           DERP region %u, relay %s\n", ts.derp_region,
                    ts.derp_connected ? "connected" : "not connected");
         }
+        if (ts.portmap_method) {
+            printf("           router forwards %s:%u (%s)\n", pl_text_ipv4_format(ts.portmap_ip, a),
+                   ts.portmap_port, ts.portmap_method);
+        }
         if (ts.advertised_routes[0]) printf("           advertising %s\n", ts.advertised_routes);
         if (ts.auth_url[0]) printf("           log in at %s\n", ts.auth_url);
     }

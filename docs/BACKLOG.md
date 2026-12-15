@@ -16,8 +16,10 @@ Enhancements that aren't built yet. Newest notes at the end of each item.
   (docs/DESIGN.md §4.7). Needs a replacement for ESP-IDF's source-route hook that sends answers for
   tailnet addresses into the tunnel. The tailnet address works, so this is a convenience.
 - **Exit-node DNS over TCP** to the upstream server when an answer comes back truncated.
-- **Ask the router for a port (NAT-PMP, PCP, UPnP)**, for direct connections behind a difficult NAT
-  without IPv6 (docs/DESIGN.md §4.8). The last common method official clients have and we don't.
+- **Setting to turn port mapping off** (docs/DESIGN.md §4.8), for networks where devices shouldn't open
+  ports on the router.
+- **Port mapping on UPnP routers that only take permanent mappings** (error 725). They are refused now,
+  because nothing would remove the mapping if the device goes away.
 - **Make tunnel traffic faster, if possible.** A speed test from a phone on the same WiFi, using the
   exit node over a direct connection, gives 2-3 Mbit/s. Measure where the time goes first (decryption,
   queue hops, WiFi), then try: WiFi AMPDU (off), `-O2` instead of `-Os` for the packet path, queue
