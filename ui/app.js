@@ -205,11 +205,60 @@ function Login({ onLogin }) {
     <h1>Pilot Light</h1>
     <form onSubmit=${submit}>
       <${Field} label="Admin password"
-        help="Printed on the USB serial console the first time the device started. Lost it? Run 'password reset' on the console.">
+        help=${html`To reset it, connect the device over USB, open its serial console and enter <code>password reset</code>.`}>
         <input type="password" autocomplete="current-password" value=${pw} onInput=${(e) => setPw(e.target.value)} autofocus/>
       <//>
       ${error && html`<p class="err">${error}</p>`}
       <button class="primary" disabled=${busy || !pw}>${busy ? 'Checking…' : 'Log in'}</button>
+    </form>
+  </div>`;
+}
+
+// Opened by the one-time link a USB install ends with (#/welcome/<token>).
+function Welcome({ setup, onLogin }) {
+  const [f, setF] = useState({ pw: '', again: '' });
+  const [error, setError] = useState(null);
+  const [used, setUsed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (f.pw !== f.again) return setError('The two passwords are not the same.');
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api('POST', '/api/first-password', { setup, password: f.pw });
+      sessionStorage.setItem(TOKEN, r.token);
+      onLogin();
+      location.replace('#/status');
+      return;
+    } catch (err) {
+      if (err.status === 403) setUsed(true);
+      else setError(err.message);
+    }
+    setBusy(false);
+  };
+  if (used) return html`<div class="login">
+    <${Flame} state="lit"/>
+    <h1>This link no longer works</h1>
+    <p>It was used already, or has expired. Log in with your admin password, or reconnect the device over USB
+      for a new link.</p>
+    <p><a class="button primary" href="#/status">Log in</a></p>
+  </div>`;
+  return html`<div class="login">
+    <${Flame} state="lit"/>
+    <h1>Choose a password</h1>
+    <p class="muted">You'll use it to log in to this device from now on.</p>
+    <form onSubmit=${submit}>
+      <${Field} label="Admin password" help="10 to 64 characters.">
+        <input type="password" autocomplete="new-password" required minlength="10" maxlength="64" value=${f.pw}
+          onInput=${(e) => setF({ ...f, pw: e.target.value })} autofocus/>
+      <//>
+      <${Field} label="Admin password again">
+        <input type="password" autocomplete="new-password" required value=${f.again}
+          onInput=${(e) => setF({ ...f, again: e.target.value })}/>
+      <//>
+      ${error && html`<p class="err">${error}</p>`}
+      <button class="primary" disabled=${busy || !f.pw || !f.again}>${busy ? 'Saving…' : 'Save and continue'}</button>
     </form>
   </div>`;
 }
@@ -264,8 +313,8 @@ function Status({ status, error }) {
       <p><a class="button primary" href=${ts.login_url} target="_blank" rel="noopener noreferrer">Log in to Tailscale</a></p>
       <p class="muted">Or open this link on another device: <span class="mono select">${ts.login_url}</span></p>
     </div>`}
-    ${fw.pending_verify && html`<p class="note warn">New firmware ${fw.version} is on probation for another
-      ${fw.confirm_left_s} s (waiting for: ${fw.confirm_waiting_for || '…'}). See <a href="#/firmware">Firmware</a>.</p>`}
+    ${fw.pending_verify && html`<p class="note warn">Firmware ${fw.version} was just installed and is
+      being checked. See <a href="#/firmware">Firmware</a>.</p>`}
     ${fw.last_update && fw.last_update.result === 'rolled_back' && html`<p class="note bad">Firmware
       ${fw.last_update.version} was rolled back. See <a href="#/firmware">Firmware</a>.</p>`}
     <${RecoveryNotes} rc=${status.recovery}/>
@@ -276,7 +325,7 @@ function Status({ status, error }) {
       <dt>State</dt><dd>${ts.state}${ts.state === 'connected' && ` for ${duration(ts.connected_for_s)}`}</dd>
       ${ts.dns_name && html`<dt>Name</dt><dd><a href=${`http://${ts.dns_name}/`}>${ts.dns_name}</a></dd>`}
       <dt>Tailnet IPv4</dt><dd>${ts.ipv4 || '–'}</dd>
-      <dt>Tailnet IPv6</dt><dd>${ts.ipv6 ? html`${ts.ipv6}${!ts.ipv6_in_use && html` <span class="muted">(assigned, unused without an exit node or IPv6 route)</span>`}` : '–'}</dd>
+      <dt>Tailnet IPv6</dt><dd>${ts.ipv6 ? html`${ts.ipv6}${!ts.ipv6_in_use && html` <span class="muted">(not in use)</span>`}` : '–'}</dd>
       <dt>Advertising</dt><dd>${describeRoutes(ts.advertised_routes)}</dd>
       <dt>Relay (DERP)</dt><dd>${ts.derp_region ? `${ts.derp_region_name || `region ${ts.derp_region}`}, ${ts.derp_connected ? 'connected' : 'not connected'}` : '–'}</dd>
       <dt>Router port</dt><dd>${ts.port_mapping ? `${ts.port_mapping.ip}:${ts.port_mapping.port}, forwarded by ${ts.port_mapping.method}` : 'not forwarded'}</dd>
@@ -304,8 +353,8 @@ function Status({ status, error }) {
     <h2>Device</h2>
     <div class="panel"><dl class="facts">
       <dt>Running for</dt><dd>${duration(dev.uptime_s)} <span class="muted">(last start: ${dev.reset_reason})</span></dd>
-      <dt>Firmware</dt><dd>${fw.version} <span class="muted">(ESP-IDF ${fw.idf})</span></dd>
-      <dt>Free memory</dt><dd>${kb(dev.heap_internal_free)} internal <span class="muted">(largest block ${kb(dev.heap_internal_largest)}, lowest since start ${kb(dev.heap_internal_min)})</span>, ${kb(dev.heap_psram_free)} PSRAM</dd>
+      <dt>Firmware</dt><dd>${fw.version}</dd>
+      <dt>Free memory</dt><dd>${kb(dev.heap_internal_free)} <span class="muted">(lowest since start: ${kb(dev.heap_internal_min)})</span></dd>
       <dt>You're connected via</dt><dd>${dev.connection === 'tailnet' ? 'the tailnet' : 'the local network'}</dd>
     </dl></div>`;
 }
@@ -509,7 +558,7 @@ function TailscalePage() {
         <input type="text" class="mono" value=${t.ctrl_noise_key} onInput=${(e) => set('ctrl_noise_key')(e.target.value.trim())}/>
       <//>`}
       <${Field} label="Connection" error=${s.errors['tailscale.ctrl_transport']}
-        help="Automatic uses plain HTTP to Tailscale (the traffic is encrypted anyway) and HTTPS to a custom server. HTTPS uses about 30 KB more memory.">
+        help="Automatic suits most networks. The traffic is encrypted either way.">
         <select value=${t.ctrl_transport} onChange=${(e) => set('ctrl_transport')(e.target.value)}>
           <option value="auto">Automatic</option><option value="tls">Always HTTPS</option><option value="plain">Always plain HTTP</option>
         </select>
@@ -519,15 +568,17 @@ function TailscalePage() {
       <div class="row">
         <div class="grow"><${DerpRegionField} value=${t.derp_region} onChange=${set('derp_region')}
           error=${s.errors['tailscale.derp_region']}/></div>
-        <div class="grow"><${Field} label="Maximum peers" error=${s.errors['tailscale.max_peers']} help="1 to 64: the other devices in your tailnet it keeps track of.">
+        <div class="grow"><${Field} label="Maximum peers" error=${s.errors['tailscale.max_peers']} help="How many other devices in your tailnet it can talk to, 1 to 64.">
           <input type="number" min="1" max="64" value=${t.max_peers} onInput=${(e) => set('max_peers')(e.target.value)}/>
         <//></div>
       </div>
       <${Field} label="Priority peer" error=${s.errors['tailscale.priority_peer']} help="Optional tailnet IPv4 address that is always kept, even when the peer limit is reached.">
         <input type="text" value=${t.priority_peer} onInput=${(e) => set('priority_peer')(e.target.value.trim())}/>
       <//>
+      <${Check} checked=${t.port_mapping} onChange=${set('port_mapping')}
+        help="Helps other devices connect directly instead of through a relay. Your router needs UPnP, NAT-PMP or PCP turned on.">Ask the router to forward a port<//>
       <${Check} checked=${t.streaming_map_fetch} onChange=${set('streaming_map_fetch')}
-        help="Reads the tailnet map in pieces. Helps on very large tailnets.">Streaming map fetch<//>
+        help="Try this if the device can't connect to a very large tailnet.">Large tailnet mode<//>
       <${SaveBar} ...${s}/>
     </form>`;
 }
@@ -543,7 +594,7 @@ function DerpRegionField({ value, onChange, error }) {
   if (regions && !regions.length) {
     // No DERP map yet (Tailscale hasn't connected since the device started): by number.
     return html`<${Field} label="Relay region (DERP)" error=${error}
-      help=${`${help} The list of regions appears once Tailscale has connected; until then, a region number (0 = automatic).`}>
+      help=${`${help} Enter a region number, or 0 for automatic. Names are listed once Tailscale has connected.`}>
       <input type="number" min="0" max="999" value=${value} onInput=${(e) => onChange(e.target.value)}/>
     <//>`;
   }
@@ -558,7 +609,7 @@ function DerpRegionField({ value, onChange, error }) {
   <//>`;
 }
 
-function RoutingPage({ status }) {
+function RoutingPage() {
   const s = useSettings();
   const [r, setR] = useState(null);
   useEffect(() => {
@@ -579,8 +630,8 @@ function RoutingPage({ status }) {
         help="Tailnet devices can send all their internet traffic out through this network.">Offer this device as an exit node<//>
       <${SaveBar} ...${s}/>
     </form>
-    ${status && html`<p class="muted">Routing works one way only: from the tailnet into this network. Packets from LAN
-      devices trying to use this device as a router are dropped (${status.device.forwarding_guard_drops} since it started).</p>`}`;
+    <p class="muted">Routing works one way: devices on your tailnet can reach this network, but devices on
+      this network can't use it to reach your tailnet.</p>`;
 }
 
 function WebPage() {
@@ -595,8 +646,7 @@ function WebPage() {
     s.save({ web: { lan: w.lan, tailnet: w.tailnet, extra_hosts: lines(w.hosts) } });
   };
   return html`<h1>Web access</h1>
-    <p class="lede">Where this page can be opened from. Changes apply to the next request, so turning off the
-      network you're using now cuts you off. The USB console always works.</p>
+    <p class="lede">Where this page can be opened from. Turning off the network you're using now cuts you off.</p>
     <form onSubmit=${submit}>
       <${Check} checked=${w.lan} onChange=${(v) => setW({ ...w, lan: v })}
         help="From devices on the same WiFi network, by the device's local address.">Local network<//>
@@ -604,7 +654,7 @@ function WebPage() {
         help="From your tailnet, by the device's tailnet address or name.">Tailnet<//>
       ${s.errors.web && html`<p class="err">${s.errors.web}</p>`}
       <${Field} label="Other names for this device" error=${Object.entries(s.errors).filter(([k]) => k.startsWith('web.extra_hosts')).map(([, v]) => v).join(' ') || null}
-        help="Up to 4, one per line, e.g. its MagicDNS name. Requests under any other name are refused, which protects against DNS rebinding.">
+        help="Only needed if you open this page under a name of your own, e.g. from your own DNS server. Up to 4, one per line.">
         <textarea value=${w.hosts} onInput=${(e) => setW({ ...w, hosts: e.target.value })}></textarea>
       <//>
       <${SaveBar} ...${s}/>
@@ -657,8 +707,8 @@ function RecoveryState({ rc }) {
     <div class="panel"><dl class="facts">
       <dt>Failed starts</dt><dd>${rc.failed_boots} <span class="muted">before this one</span></dd>
       <dt>Started with</dt><dd>${{ normal: 'the current settings', reverted: 'the settings from before the last change',
-        'last-known-good': 'the last-known-good settings', safe: 'defaults (safe mode)' }[rc.boot_settings]}</dd>
-      <dt>Last-known-good</dt><dd>${!rc.have_lkg ? 'none yet' : rc.lkg_is_current ? 'same as the current settings' : 'older than the current settings'}</dd>
+        'last-known-good': 'the last working settings', safe: 'defaults (safe mode)' }[rc.boot_settings]}</dd>
+      <dt>Last working settings</dt><dd>${!rc.have_lkg ? 'none yet' : rc.lkg_is_current ? 'same as the current settings' : 'older than the current settings'}</dd>
       <dt>Tailscale restarts</dt><dd>${rc.tailscale_restarts} <span class="muted">since this start</span></dd>
       ${rc.last_event && html`<dt>Last event</dt><dd>${rc.last_event}</dd>`}
     </dl></div>
@@ -667,7 +717,7 @@ function RecoveryState({ rc }) {
         Restore the undone settings</button>`}
       ${rc.safe_mode && html`
         <button class="primary" onClick=${() => post('/api/recovery/restore', { from: 'cur' }, 'Restarting with the stored settings.')}>Restart with the stored settings</button>
-        ${rc.have_lkg && html`<button onClick=${() => post('/api/recovery/restore', { from: 'lkg' }, 'Restarting with the last-known-good settings.')}>Use last-known-good</button>`}
+        ${rc.have_lkg && html`<button onClick=${() => post('/api/recovery/restore', { from: 'lkg' }, 'Restarting with the last working settings.')}>Use the last working settings</button>`}
         ${rc.have_reverted && html`<button onClick=${() => post('/api/recovery/restore', { from: 'revfrom' }, 'Restarting with the undone settings.')}>Use the undone settings</button>`}`}
     </div>
     ${msg && html`<p class=${msg.err ? 'err' : 'saved'}>${msg.err || msg.ok}</p>`}`;
@@ -687,9 +737,8 @@ function RecoveryPage({ status }) {
     s.save({ recovery: num(v.recovery), ota: num(v.ota) });
   };
   return html`<h1>Recovery</h1>
-    <p class="lede">When Tailscale stays disconnected the device restarts it, then restarts itself (waiting longer
-      each time). After repeated failed starts it goes back to the last settings that worked, then opens the rescue
-      WiFi. A change to WiFi, Tailscale or web access is undone by itself if the device doesn't reconnect.</p>
+    <p class="lede">If the device loses its connection it tries to repair it by itself. A settings change that cuts it
+      off is undone automatically.</p>
     <${RecoveryState} rc=${rc}/>
     <${RescueApPanel} rc=${rc}/>
     <h2>Timings</h2>
@@ -865,7 +914,7 @@ function LogsPage() {
     <div class="row" style="margin-bottom:.75rem">
       <button type="button" onClick=${() => setPaused(!paused)}>${paused ? 'Resume' : 'Pause'}</button>
       <button type="button" onClick=${saveLog} disabled=${!rows.length}>Download</button>
-      <span class="muted">The device keeps the most recent lines in memory; they are lost when it restarts.</span>
+      <span class="muted">Recent lines only. They are lost when the device restarts.</span>
     </div>
     ${error && html`<p class="note warn">${error}</p>`}
     <pre class="log" ref=${box}>${rows.map(([seq, t]) => html`<div key=${seq} class=${t[0] === 'E' ? 'E' : t[0] === 'W' ? 'W' : ''}>${t}</div>`)}</pre>`;
@@ -897,8 +946,8 @@ function CoredumpPage() {
         <button type="button" class="primary" onClick=${get}>Download report</button>
         <button type="button" class="danger" onClick=${erase}>Delete report</button>
       </div>
-      <p class="muted">Decode it with the matching firmware's ELF file:${' '}
-        <code>espcoredump.py info_corefile --core-format raw --core pilotlight-coredump.bin pilotlight.elf</code></p>`}
+      <p class="muted">For developers: read it with <code>espcoredump.py</code> and the <code>.elf</code> file of the
+        same firmware version. It can contain private data, so don't post it publicly.</p>`}
     ${msg && html`<p class=${msg.err ? 'err' : 'saved'}>${msg.err || msg.ok}</p>`}`;
 }
 
@@ -954,7 +1003,7 @@ function FirmwarePage({ status }) {
     setProgress(0);
     try {
       const r = await uploadFirmware(file, force, setProgress);
-      setMsg({ ok: `Firmware ${r.version} installed. The device is restarting into it; log in again in about 30 seconds. It then has to reconnect to Tailscale before it's kept.` });
+      setMsg({ ok: `Firmware ${r.version} installed. The device is restarting; log in again in about 30 seconds.` });
       setFile(null);
     } catch (err) {
       setMsg({ err: err.message });
@@ -964,21 +1013,18 @@ function FirmwarePage({ status }) {
   const lu = fw.last_update;
   const notPilot = img && img.project !== 'pilotlight';
   return html`<h1>Firmware</h1>
-    ${fw.pending_verify && html`<p class="note warn">This firmware is on probation: it's kept once it has been
-      connected for a short while, otherwise the device goes back to ${fw.other_slot_version || 'the previous firmware'}
-      in ${fw.confirm_left_s} s. Waiting for: ${fw.confirm_waiting_for || '…'}.</p>`}
+    ${fw.pending_verify && html`<p class="note warn">This firmware was just installed and is being checked. If it
+      can't connect within ${fw.confirm_left_s} s, the device goes back to ${fw.other_slot_version || 'the previous version'}.</p>`}
     ${lu && lu.result === 'rolled_back' && html`<p class="note bad"><strong>Firmware ${lu.version} was rolled back.</strong>
       It didn't reconnect in time after the update, so the device returned to ${fw.version}. Diagnostics > Logs may show why.</p>`}
     <div class="panel"><dl class="facts">
-      <dt>Running</dt><dd>${fw.version} <span class="muted">(${fw.running_slot}${fw.pending_verify ? ', not yet confirmed' : ''})</span></dd>
-      <dt>Build</dt><dd>${fw.build_date}, ESP-IDF ${fw.idf} <span class="muted mono">${fw.elf_sha}</span></dd>
-      <dt>Other slot</dt><dd>${fw.other_slot_version || html`<span class="muted">empty</span>`} <span class="muted">(${fw.other_slot})</span></dd>
-      ${lu && html`<dt>Last update</dt><dd>${lu.version}: ${lu.result === 'confirmed' ? 'installed and confirmed' : 'rolled back'}</dd>`}
+      <dt>Version</dt><dd>${fw.version}</dd>
+      <dt>Built</dt><dd>${fw.build_date}</dd>
+      ${lu && html`<dt>Last update</dt><dd>${lu.version}: ${lu.result === 'confirmed' ? 'installed' : 'rolled back'}</dd>`}
     </dl></div>
 
     <h2>Install an update</h2>
-    <p class="muted">Choose <code>pilotlight.bin</code> from a build. The device writes it to the other slot, restarts
-      into it, and keeps it only if it reconnects to Tailscale; otherwise it returns to the current firmware by itself.</p>
+    <p class="muted">Choose the <code>.bin</code> file of a Pilot Light release.</p>
     <div class="field"><input type="file" accept=".bin,application/octet-stream" onChange=${pick} disabled=${progress != null}/></div>
     ${file && (img ? html`<p>${file.name}: ${img.project} ${img.version}, ${kb(file.size)}</p>`
       : html`<p class="err">${file.name} is not a firmware image. Use the .bin file, not the .elf.</p>`)}
@@ -986,7 +1032,7 @@ function FirmwarePage({ status }) {
     <div class="actions">
       <button class="primary" disabled=${!img || (notPilot && !force) || progress != null || fw.pending_verify} onClick=${upload}>
         ${progress != null ? `Uploading ${Math.round(progress * 100)}%` : 'Install'}</button>
-      ${fw.pending_verify && html`<span class="muted">Available once the running firmware is confirmed.</span>`}
+      ${fw.pending_verify && html`<span class="muted">Available once the last update has been checked.</span>`}
     </div>
     ${progress != null && html`<progress max="1" value=${progress}></progress>`}
     ${msg && html`<p class=${msg.err ? 'err' : 'saved'}>${msg.err || msg.ok}</p>`}`;
@@ -1005,7 +1051,7 @@ function SystemPage({ onLogout }) {
     e.preventDefault();
     try {
       await api('POST', '/api/factory-reset', { confirm: 'factory-reset' });
-      setMsg({ ok: 'Erased. The device restarts as new: set it up again over USB.' });
+      setMsg({ ok: 'Erased. The device restarts as new: set it up again over USB or its rescue WiFi.' });
     } catch (err) { setMsg({ err: err.message }); }
   };
   return html`<h1>System</h1>
@@ -1017,7 +1063,7 @@ function SystemPage({ onLogout }) {
     </div>
     <h2>Factory reset</h2>
     <p class="muted">Erases every setting, the admin password and the device's Tailscale identity. It disappears
-      from the network until it is set up again over USB, and must be removed and re-added in the Tailscale admin console.</p>
+      from the network until it is set up again, and must be removed and re-added in the Tailscale admin console.</p>
     <form onSubmit=${reset} class="row">
       <div class="grow"><${Field} label='Type "factory-reset" to confirm'><input type="text" value=${confirm} onInput=${(e) => setConfirm(e.target.value)}/><//></div>
       <button class="danger" disabled=${confirm !== 'factory-reset'}>Erase everything</button>
@@ -1164,6 +1210,7 @@ function App() {
   }, [authed]);
 
   if (setup) return html`<${Setup}/>`;
+  if (route.startsWith('welcome/')) return html`<${Welcome} key=${route} setup=${route.slice(8)} onLogin=${() => setAuthed(true)}/>`;
   if (!authed) return html`<${Login} onLogin=${() => setAuthed(true)}/>`;
 
   const logout = async () => {
@@ -1178,7 +1225,7 @@ function App() {
     'settings/device': () => html`<${DevicePage}/>`,
     'settings/wifi': () => html`<${WifiPage}/>`,
     'settings/tailscale': () => html`<${TailscalePage}/>`,
-    'settings/routing': () => html`<${RoutingPage} status=${status}/>`,
+    'settings/routing': () => html`<${RoutingPage}/>`,
     'settings/web': () => html`<${WebPage}/>`,
     'settings/recovery': () => html`<${RecoveryPage} status=${status}/>`,
     'settings/password': () => html`<${PasswordPage}/>`,
@@ -1194,7 +1241,8 @@ function App() {
   const lit = status ? flameState(status.tailscale, status.uplink && status.uplink.up) : 'out';
   return html`<div class="shell">
     <aside class="side">
-      <div class="brand"><${Flame} state=${lit}/>${(status && status.device.hostname) || 'Pilot Light'}</div>
+      <div class="brand"><${Flame} state=${lit}/><div>Pilot Light
+        ${status && html`<div class="host">${status.device.hostname}</div>`}</div></div>
       <nav ref=${navRef}>${NAV.map((n) => !n ? html`<div class="group"></div>`
         : typeof n === 'string' ? html`<div class="group">${n}</div>`
         : html`<a href=${`#/${n[0]}`} class=${n[2] ? 'sub' : ''} aria-current=${route === n[0] ? 'page' : null}>${n[1]}</a>`)}</nav>

@@ -58,6 +58,10 @@ void pl_web_session_end(const char *token);
  * token_out gets the session token on success, retry_s the wait on 429. */
 const char *pl_web_login(const pl_ipaddr_t *peer, const char *password, char token_out[PL_SESSION_HEX_LEN + 1],
                          uint32_t *retry_s);
+/* Choose the first password with a token from pl_web_setup_token(), and log
+ * in. ESP_ERR_NOT_FOUND: token wrong, used or expired; ESP_ERR_INVALID_ARG:
+ * password not acceptable (the token stays good). */
+esp_err_t pl_web_first_password(const char *setup, const char *password, char token_out[PL_SESSION_HEX_LEN + 1]);
 bool pl_web_password_verify(const char *password);
 /* Change the password; ends every session except keep (-1: all). */
 esp_err_t pl_web_password_set(const char *password, int keep);

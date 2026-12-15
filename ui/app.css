@@ -33,7 +33,8 @@ a { color: var(--flame); }
 .shell { display: grid; grid-template-columns: 13rem minmax(0, 1fr); min-height: 100vh; }
 .side { padding: 1.25rem 0.75rem; border-right: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: .5rem; font-weight: 650; font-size: 1.05rem; padding: 0 .5rem 1rem; }
-.brand svg { width: 18px; height: 24px; }
+.brand svg { width: 18px; height: 24px; flex: none; }
+.brand .host { font-size: .8rem; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
 .side nav a { display: block; padding: .3rem .5rem; border-radius: var(--r); color: var(--ink); text-decoration: none; }
 .side nav a.sub { padding-left: 1.25rem; color: var(--muted); font-size: .93rem; }
 .side nav a[aria-current="page"] { background: var(--good-bg); color: var(--flame); }
@@ -98,7 +99,7 @@ form { max-width: 38rem; }
 .field { margin-bottom: 1rem; }
 .field > label { display: block; }
 .field .lt { display: block; font-weight: 560; margin-bottom: .25rem; }
-.field .help { color: var(--muted); font-size: .9rem; margin-top: .2rem; }
+.help { color: var(--muted); font-size: .9rem; margin-top: .2rem; }
 .field .err { font-size: .9rem; margin-top: .2rem; }
 input[type=text], input[type=password], input[type=number], select, textarea {
   width: 100%; font: inherit; color: inherit; background: var(--panel);

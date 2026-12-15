@@ -19,6 +19,11 @@ extern "C" {
  * password is generated and printed on every boot. */
 esp_err_t pl_web_auth_init(bool nvs_ok);
 
+/* A one-time token (32 hex digits) with which http://<device>/#/welcome/<token>
+ * may choose the admin password. False once someone has chosen one. Only for
+ * a person with physical access: send it over USB, never log it. */
+bool pl_web_setup_token(char out[33]);
+
 /* Start the HTTP server. Settings changes need no call: every request
  * reads the current web.* settings. */
 esp_err_t pl_web_start(void);

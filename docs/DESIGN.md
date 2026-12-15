@@ -152,7 +152,7 @@ the `PL_DEFAULT_*` Kconfig options (hostname prefix, max peers, web toggles).
 | `tailscale.streaming_map_fetch` | `streaming_map_fetch` |
 | `tailscale.derp_region` (0 = automatic) | `derp_region` (fork patch) |
 | `routing.*` | `advertise_routes`; `exit_dns_port` with the exit node (fork patch, §4.6) |
-| (always) | `port_mapping` (fork patch, §4.8) |
+| `tailscale.port_mapping` | `port_mapping` (fork patch, §4.8) |
 
 `ctrl_transport = auto` means plain HTTP on port 80 to Tailscale's own server (the Noise protocol
 encrypts it anyway) and TLS on 443 to a custom server, since self-hosted servers usually sit behind
@@ -226,9 +226,9 @@ offers its peers these addresses, and probes all of theirs, every 15 s while rel
   (or another external port if that is taken) by PCP, then NAT-PMP, then UPnP. This works behind a
   difficult IPv4 NAT. Only the gateway's answers count, and a router that has no public address
   itself (double NAT) is not used. Leases last 2 h and are renewed every 15 min, so a restarted
-  router is asked again; they aren't removed on stop but run out. Only the WireGuard/DISCO socket is
-  reachable through the port. Status shows it as "Router port" (`tailscale.port_mapping`). There is
-  no setting to turn it off.
+  router is asked again. The port is given back when MicroLink stops; after a power cut the lease
+  runs out. Only the WireGuard/DISCO socket is reachable through the port. Status shows it as "Router
+  port". On by default; the setting `tailscale.port_mapping` turns it off.
 
 An address a peer's probe arrives from is tried as well. With a difficult NAT at both ends, no IPv6
 and no forwarded port, traffic stays relayed.
@@ -282,6 +282,7 @@ defaults (unprovisioned).
                 "ctrl_noise_key": "",                   // 64 hex, required iff ctrl_host set
                 "ctrl_transport": "auto",               // auto|tls|plain
                 "streaming_map_fetch": false,
+                "port_mapping": true,                   // ask the router for a port (§4.8)
                 "derp_region": 0,                       // 0 = automatic, else 1–999
                 "max_peers": 64,                        // 1–64
                 "priority_peer": "" },                  // "" or IPv4 in 100.64.0.0/10
@@ -377,8 +378,8 @@ On `RESCUE`, a GET for any other Host (and not under `/api/`) gets a `302` to
 **Admin password:** on first boot, 16 random characters without lookalikes, printed once on the
 serial console with `printf` (never through the log ring the API serves). Stored as
 PBKDF2-HMAC-SHA256 (10,000 iterations, 16-byte salt) in `pl_sys/auth`; a login check takes ~0.65 s.
-Changed in the UI (needs the old one), chosen on the setup page, or replaced with
-`password reset` on the console. Without usable NVS a temporary one is printed on every boot.
+Chosen on the setup page or through the one-time link of a USB install (§9.3), changed in the UI
+(needs the old one), or replaced with `password reset` on the console. Without usable NVS a temporary one is printed on every boot.
 
 ### 6.3 REST API
 
@@ -398,6 +399,7 @@ All JSON. Errors are `{"error": "..."}`, or `422 {"errors": [{path, message}]}` 
 | `POST /api/recovery/restore` | `{from: "cur"\|"lkg"\|"revfrom"}`: restart with that stored copy (safe mode) |
 | `POST /api/rescue-ap` | `{on: bool}` |
 | `POST /api/setup` | first setup, §9.2 |
+| `POST /api/first-password` | `{setup, password}` → a session, as login; no session needed. `setup` is the one-time token of §9.3; `403` if it is wrong, used or expired. |
 | `POST /api/password` | `{old, new}` (new: 10–64 characters) |
 | `GET /api/wifi/scan` | `{networks: [{ssid, rssi, channel, auth}]}` |
 | `GET /api/derp-regions` | `{regions: [{id, code, name, avoid}]}` from the current DERP map |
@@ -602,8 +604,18 @@ Tailscale state, login link). Once provisioned, the AP serves the normal UI with
 Improv Serial v1 on the USB Serial/JTAG port, shared with the console: frames are recognised by
 their `IMPROV` header and everything else goes to the console. Supported: get state, get device
 info, get WiFi networks, and send WiFi settings (the network goes first in the list; the reply is
-`http://<lan-ip>/` once connected, or "unable to connect" after 45 s). Improv carries only WiFi, so
-the Tailscale key and admin password are set on the web page it points to. Parser and frame
+the device's URL once connected, or "unable to connect" after 45 s). Improv carries only WiFi, so
+the Tailscale login and admin password are set on the web page it points to.
+
+**First password.** While the admin password is a generated one (first boot, `password reset`), the
+URL is `http://<lan-ip>/#/welcome/<token>`, where the UI asks for a new password and then logs in;
+ESP Web Tools opens it as *Visit Device*. The token is 128 random bits, kept in RAM, given out only
+over USB and never logged. It ends when a password is set, at a restart, or an hour after it was last
+given out. In the URL's fragment it isn't part of any request but the one that uses it. Whoever holds
+the USB port could also run `password reset`, so the link grants nothing new. Once someone has chosen
+a password the URL is plain `http://<lan-ip>/`.
+
+ Parser and frame
 builder are pure (`pl_core/pl_improv.c`) and host-tested.
 
 ### 9.4 Serial console

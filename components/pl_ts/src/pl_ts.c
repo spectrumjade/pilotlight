@@ -113,7 +113,7 @@ static bool build_config(const pl_settings_t *s, microlink_config_t *cfg) {
     }
     cfg->advertise_routes = s_cfgstr.routes;   /* "" (not NULL): never the Kconfig fallback */
     cfg->exit_dns_port = n > 0 && s->routing.exit_node ? PL_TS_EXIT_DNS_PORT : 0;
-    cfg->port_mapping = true;
+    cfg->port_mapping = s->tailscale.port_mapping;
     return true;
 }
 

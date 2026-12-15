@@ -270,17 +270,26 @@ static void improv_result(uint8_t cmd, const char *const *strs, size_t n) {
     improv_send(f, pl_improv_build_result(cmd, strs, n, f));
 }
 
-/* "http://<lan ip>/" if the uplink is up */
+/* "http://<lan ip>/" if the uplink is up. Until an admin password was chosen,
+ * a one-time link to the page that asks for one (what the browser opens after
+ * an install over USB). */
 static bool lan_url(char *out, size_t len) {
     pl_uplink_info_t ui;
     if (!pl_uplink_get_info(&ui) || !ui.up || !ui.ipv4) return false;
     char ip[16];
-    snprintf(out, len, "http://%s/", pl_text_ipv4_format(ui.ipv4, ip));
+    char token[33];
+    pl_text_ipv4_format(ui.ipv4, ip);
+    if (pl_web_setup_token(token)) {
+        snprintf(out, len, "http://%s/#/welcome/%s", ip, token);
+        memset(token, 0, sizeof(token));
+    } else {
+        snprintf(out, len, "http://%s/", ip);
+    }
     return true;
 }
 
 static void improv_report_state(uint8_t cmd) {
-    char url[32];
+    char url[80];
     if (lan_url(url, sizeof(url))) {
         improv_state(PL_IMPROV_STATE_PROVISIONED);
         const char *s[] = { url };

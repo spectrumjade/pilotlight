@@ -4,7 +4,10 @@
  * The password is stored as PBKDF2-HMAC-SHA256 (random 16-byte salt) in NVS
  * pl_sys/auth. A first boot generates one and prints it on the serial
  * console with printf, never ESP_LOG, so it doesn't reach the log ring that
- * the API serves. Sessions and limiter state live in RAM only.
+ * the API serves. Until someone has chosen a password, pl_web_setup_token()
+ * gives out a one-time token with which the web UI may set the first one; it
+ * is only ever sent over USB (Improv). Sessions, token and limiter state
+ * live in RAM only.
  */
 #include <stdio.h>
 #include <string.h>
@@ -28,10 +31,12 @@ static const char *TAG = "pl_web";
 #define ITERATIONS  10000          /* a login takes ~0.65 s on the ESP32-S3 */
 #define PW_MIN      10
 #define PW_MAX      64
+#define SETUP_TTL_S 3600           /* since the token was last given out */
 
 typedef struct {
     uint8_t version;               /* 1 */
-    uint8_t reserved[3];
+    uint8_t generated;             /* 1: made by the device, nobody has chosen one yet */
+    uint8_t reserved[2];
     uint32_t iterations;
     uint8_t salt[16];
     uint8_t hash[32];
@@ -43,6 +48,8 @@ static bool s_have_rec;
 static bool s_nvs_ok;
 static pl_sessions_t s_sessions;
 static pl_ratelimit_t s_rl;
+static char s_setup[PL_SESSION_HEX_LEN + 1];   /* "" = none given out */
+static uint32_t s_setup_until;
 
 static void lock(void) { xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_lock); }
@@ -69,14 +76,15 @@ static esp_err_t store(const auth_rec_t *rec) {
 }
 
 /* Hash pw into a new record and store it. Caller holds the lock. */
-static esp_err_t set_locked(const char *pw) {
-    auth_rec_t rec = { .version = 1, .iterations = ITERATIONS };
+static esp_err_t set_locked(const char *pw, bool generated) {
+    auth_rec_t rec = { .version = 1, .generated = generated, .iterations = ITERATIONS };
     esp_fill_random(rec.salt, sizeof(rec.salt));
     if (!derive(pw, rec.salt, rec.iterations, rec.hash)) return ESP_FAIL;
     esp_err_t err = store(&rec);
     if (err == ESP_OK) {
         s_rec = rec;
         s_have_rec = true;
+        memset(s_setup, 0, sizeof(s_setup));
     }
     memset(&rec, 0, sizeof(rec));
     return err;
@@ -99,7 +107,7 @@ static esp_err_t generate_and_print(const char *why) {
     char pw[PL_WEB_PASSWORD_LEN + 1];
     pl_password_generate(pw, PL_WEB_PASSWORD_LEN, fill_random);
     lock();
-    esp_err_t err = set_locked(pw);
+    esp_err_t err = set_locked(pw, true);
     pl_sessions_end_all_except(&s_sessions, -1);
     unlock();
     if (err == ESP_OK) print_password(pw, why);
@@ -152,14 +160,58 @@ bool pl_web_password_verify(const char *pw) {
     return ok && d == 0;
 }
 
-esp_err_t pl_web_password_set(const char *pw, int keep) {
+static bool acceptable(const char *pw) {
     size_t n = pw ? strlen(pw) : 0;
-    if (n < PW_MIN || n > PW_MAX) return ESP_ERR_INVALID_ARG;
+    if (n < PW_MIN || n > PW_MAX) return false;
     for (size_t i = 0; i < n; i++) {
-        if ((unsigned char)pw[i] < 0x20 || pw[i] == 0x7f) return ESP_ERR_INVALID_ARG;
+        if ((unsigned char)pw[i] < 0x20 || pw[i] == 0x7f) return false;
     }
+    return true;
+}
+
+bool pl_web_setup_token(char out[PL_SESSION_HEX_LEN + 1]) {
+    if (!s_lock) return false;
     lock();
-    esp_err_t err = set_locked(pw);
+    bool ok = s_have_rec && s_rec.generated;
+    if (ok) {
+        uint32_t now = pl_web_now_s();
+        if (!s_setup[0] || now >= s_setup_until) {
+            uint8_t b[PL_SESSION_TOKEN_LEN];
+            esp_fill_random(b, sizeof(b));
+            for (size_t i = 0; i < sizeof(b); i++) snprintf(s_setup + 2 * i, 3, "%02x", b[i]);
+            memset(b, 0, sizeof(b));
+        }
+        s_setup_until = now + SETUP_TTL_S;
+        memcpy(out, s_setup, sizeof(s_setup));
+    }
+    unlock();
+    return ok;
+}
+
+esp_err_t pl_web_first_password(const char *setup, const char *pw, char token_out[PL_SESSION_HEX_LEN + 1]) {
+    esp_err_t err = ESP_ERR_NOT_FOUND;
+    uint32_t now = pl_web_now_s();
+    lock();
+    if (setup && strlen(setup) == PL_SESSION_HEX_LEN && s_setup[0] && now < s_setup_until) {
+        uint8_t d = 0;
+        for (int i = 0; i < PL_SESSION_HEX_LEN; i++) d |= (uint8_t)(setup[i] ^ s_setup[i]);
+        if (d == 0) err = acceptable(pw) ? set_locked(pw, false) : ESP_ERR_INVALID_ARG;   /* ends the token */
+    }
+    if (err == ESP_OK) {
+        uint8_t tok[PL_SESSION_TOKEN_LEN];
+        pl_sessions_end_all_except(&s_sessions, -1);
+        esp_fill_random(tok, sizeof(tok));
+        pl_sessions_create(&s_sessions, tok, now, token_out);
+        memset(tok, 0, sizeof(tok));
+    }
+    unlock();
+    return err;
+}
+
+esp_err_t pl_web_password_set(const char *pw, int keep) {
+    if (!acceptable(pw)) return ESP_ERR_INVALID_ARG;
+    lock();
+    esp_err_t err = set_locked(pw, false);
     if (err == ESP_OK) pl_sessions_end_all_except(&s_sessions, keep);
     unlock();
     return err;

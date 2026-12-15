@@ -67,6 +67,7 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [x] Direct connection over IPv6 to a phone on cellular, behind a difficult IPv4 NAT: direct about 12 s after leaving WiFi, and again about 10 s after a reconnect with a new address; no restart, at least 47 KB internal memory free.
 - [x] Port mapping: OPNsense (MiniUPnPd) grants a port by PCP, NAT-PMP and UPnP (each tried alone), a different one as 51820 is taken there, and the same one after a restart.
 - [x] Direct connection over IPv4: a phone on cellular connects directly in about 3 s to a test build without IPv6, with a UPnP-mapped port behind a difficult NAT.
+- [x] Port mapping turned off in the settings: the router drops the port at once (PCP); turned on again: the same port is back. NAT-PMP and UPnP release not tried.
 - [ ] Port mapping: comes back after the router restarts; a router that refuses or has none only logs it; double NAT.
 - [ ] Direct connection over IPv4 without port mapping: a peer behind an ordinary NAT, and UDP 51820 forwarded by hand behind a difficult one.
 - [ ] A `/32` takes priority over another online router's wider route.
@@ -146,6 +147,8 @@ Timings shortened for the tests (revert window and ladder at their minimums), th
 - [x] Flash from the browser with ESP Web Tools (merged image at offset 0, erase ticked), then WiFi over Improv Serial in the same dialog: flashed cleanly, WiFi set, connected.
 - [ ] Install page, board with settings, *Erase device* unticked (or *Update*): WiFi, admin password and Tailscale identity are kept, and the new version runs.
 - [ ] Install page, *Erase device* ticked: the board starts unprovisioned.
+- [x] One-time password link: reported over Improv only while the password is a generated one, logs in, works once; wrong tokens get 403; token and password stay out of the log. (Generated state forced by a test build.)
+- [ ] New board from the install page: after WiFi, *Visit Device* asks for an admin password and logs in; the link then no longer works, and the dialog's next link is the plain address.
 - [ ] Release `-usb.zip` with `esptool write_flash @flash_args`: settings kept.
 - [ ] After WiFi is set over Improv, the setup AP turns off about a minute after WiFi connects without a restart (it used to stay on until Tailscale connected).
 - [ ] BOOT held 5 s → rescue AP (LED 4 Hz from 5 s); 15 s → factory reset (10 Hz from 15 s); a short press does nothing.

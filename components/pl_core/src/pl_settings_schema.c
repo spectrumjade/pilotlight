@@ -40,6 +40,7 @@ void pl_settings_defaults(pl_settings_t *s, const char *hostname) {
 
     s->tailscale.ctrl_transport = PL_CTRL_TRANSPORT_AUTO;
     s->tailscale.max_peers = 64;
+    s->tailscale.port_mapping = true;
 
     s->web.lan = true;
     s->web.tailnet = true;
@@ -126,6 +127,7 @@ cJSON *pl_settings_to_json(const pl_settings_t *s, bool include_secrets) {
         const char *ct = pl_ctrl_transport_name(s->tailscale.ctrl_transport);
         add(ts, "ctrl_transport", cJSON_CreateString(ct ? ct : "auto"), &ok);
         add(ts, "streaming_map_fetch", cJSON_CreateBool(s->tailscale.streaming_map_fetch), &ok);
+        add(ts, "port_mapping", cJSON_CreateBool(s->tailscale.port_mapping), &ok);
         add(ts, "derp_region", cJSON_CreateNumber(s->tailscale.derp_region), &ok);
         add(ts, "max_peers", cJSON_CreateNumber(s->tailscale.max_peers), &ok);
         add(ts, "priority_peer", cJSON_CreateString(s->tailscale.priority_peer), &ok);
@@ -358,7 +360,8 @@ static const char *const DEVICE_KEYS[] = { "hostname", "led", "log_level", NULL 
 static const char *const WIFI_KEYS[] = { "networks", "country", "tx_power_dbm", NULL };
 static const char *const NET_KEYS[] = { "ssid", "password", "hidden", NULL };
 static const char *const TS_KEYS[] = { "auth_key", "ctrl_host", "ctrl_noise_key", "ctrl_transport",
-                                       "streaming_map_fetch", "derp_region", "max_peers", "priority_peer", NULL };
+                                       "streaming_map_fetch", "port_mapping", "derp_region", "max_peers",
+                                       "priority_peer", NULL };
 static const char *const RT_KEYS[] = { "subnet_routes", "exit_node", NULL };
 static const char *const WEB_KEYS[] = { "lan", "tailnet", "extra_hosts", NULL };
 static const char *const REC_KEYS[] = { "ml_restart_after_s", "reboot_after_s", "reboot_after_max_s",
@@ -440,6 +443,7 @@ bool pl_settings_from_json(const cJSON *doc, const pl_settings_t *defaults, bool
         }
         get_enum(c, o, "tailscale", "ctrl_transport", CTRL_NAMES, &out->tailscale.ctrl_transport);
         get_bool(c, o, "tailscale", "streaming_map_fetch", &out->tailscale.streaming_map_fetch);
+        get_bool(c, o, "tailscale", "port_mapping", &out->tailscale.port_mapping);
         GET_U16(c, o, "tailscale", "derp_region", out->tailscale.derp_region);
         GET_U8(c, o, "tailscale", "max_peers", out->tailscale.max_peers);
         get_str(c, o, "tailscale", "priority_peer", out->tailscale.priority_peer,

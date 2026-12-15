@@ -155,6 +155,9 @@ static void test_patch_rejects(void) {
     PL_CHECK(has_error(&e, "bogus"));
     PL_CHECK(!patch(&D, "{\"wifi\":{\"networks\":[{\"ssid\":\"A\",\"pass\":\"x\"}]}}", &t, &e));
     PL_CHECK(has_error(&e, "wifi.networks[0].pass"));
+    PL_CHECK(D.tailscale.port_mapping);      /* on unless turned off */
+    PL_CHECK(patch(&D, "{\"tailscale\":{\"port_mapping\":false}}", &t, &e) && !t.tailscale.port_mapping);
+    PL_CHECK(!patch(&D, "{\"tailscale\":{\"port_mapping\":1}}", &t, &e) && has_error(&e, "tailscale.port_mapping"));
     PL_CHECK(!patch(&D, "{\"tailscale\":{\"max_peers\":\"8\"}}", &t, &e));
     PL_CHECK(has_error(&e, "tailscale.max_peers"));
     PL_CHECK(!patch(&D, "{\"tailscale\":{\"max_peers\":8.5}}", &t, &e));

@@ -98,6 +98,17 @@ static esp_err_t h_health(httpd_req_t *req) {
     return pl_web_send_json(req, "200 OK", doc);
 }
 
+static esp_err_t send_session(httpd_req_t *req, char token[PL_SESSION_HEX_LEN + 1]) {
+    cJSON *doc = cJSON_CreateObject();
+    if (doc) {
+        cJSON_AddStringToObject(doc, "token", token);
+        cJSON_AddNumberToObject(doc, "idle_timeout_s", PL_SESSION_IDLE_S);
+        cJSON_AddNumberToObject(doc, "max_age_s", PL_SESSION_ABS_S);
+    }
+    memset(token, 0, PL_SESSION_HEX_LEN + 1);
+    return pl_web_send_json(req, "200 OK", doc);
+}
+
 static esp_err_t h_login(httpd_req_t *req) {
     pl_web_req_t r;
     if (pl_web_begin(req, 0, PL_BODY_JSON, &r) != ESP_OK) return ESP_OK;
@@ -123,15 +134,25 @@ static esp_err_t h_login(httpd_req_t *req) {
         }
         return pl_web_send_json(req, status, doc);
     }
-    cJSON *doc = cJSON_CreateObject();
-    if (doc) {
-        cJSON_AddStringToObject(doc, "token", token);
-        cJSON_AddNumberToObject(doc, "idle_timeout_s", PL_SESSION_IDLE_S);
-        cJSON_AddNumberToObject(doc, "max_age_s", PL_SESSION_ABS_S);
-    }
-    memset(token, 0, sizeof(token));
     ESP_LOGI(TAG, "Login from %s", pl_web_class_name(r.cls));
-    return pl_web_send_json(req, "200 OK", doc);
+    return send_session(req, token);
+}
+
+/* The first admin password, chosen by whoever got the one-time link over USB */
+static esp_err_t h_first_password(httpd_req_t *req) {
+    pl_web_req_t r;
+    if (pl_web_begin(req, 0, PL_BODY_JSON, &r) != ESP_OK) return ESP_OK;
+    cJSON *body = pl_web_read_json(req, 512);
+    if (!body) return ESP_OK;
+    char token[PL_SESSION_HEX_LEN + 1] = { 0 };
+    esp_err_t err = pl_web_first_password(json_str(body, "setup"), json_str(body, "password"), token);
+    wipe_strings(body);
+    cJSON_Delete(body);
+    if (err == ESP_ERR_NOT_FOUND) return pl_web_send_error(req, "403 Forbidden", "this setup link was used already or has expired");
+    if (err == ESP_ERR_INVALID_ARG) return pl_web_send_error(req, "422 Unprocessable Entity", "use 10 to 64 characters");
+    if (err != ESP_OK) return pl_web_send_error(req, "500 Internal Server Error", "couldn't save the password");
+    ESP_LOGI(TAG, "Admin password chosen with the setup link");
+    return send_session(req, token);
 }
 
 static esp_err_t h_logout(httpd_req_t *req) {
@@ -885,6 +906,7 @@ esp_err_t pl_web_api_register(httpd_handle_t h) {
         { .uri = "/api/settings", .method = HTTP_PATCH, .handler = h_settings_patch },
         { .uri = "/api/settings/export", .method = HTTP_POST, .handler = h_settings_export },
         { .uri = "/api/settings/import", .method = HTTP_POST, .handler = h_settings_import },
+        { .uri = "/api/first-password", .method = HTTP_POST, .handler = h_first_password },
         { .uri = "/api/password", .method = HTTP_POST, .handler = h_password },
         { .uri = "/api/wifi/scan", .method = HTTP_GET, .handler = h_wifi_scan },
         { .uri = "/api/derp-regions", .method = HTTP_GET, .handler = h_derp_regions },

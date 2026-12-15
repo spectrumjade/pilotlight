@@ -52,17 +52,18 @@ tools/ci_build.sh
 
 A freshly flashed device has no settings, so it opens the setup WiFi `PilotLight-XXXX`. Its
 password is printed on the serial console (`idf.py monitor`, or any serial terminal) at every
-start, along with the web admin password on the first start. Then either:
+start. Then either:
 - join that WiFi and open `http://192.168.4.1/` (phones usually open it by themselves): choose the
   WiFi network, optionally paste a Tailscale auth key, and choose an admin password; or
-- use [Improv Serial](https://www.improv-wifi.com/) over USB (e.g. ESP Web Tools) to set the WiFi
-  network, then open the address it reports; or
+- use [Improv Serial](https://www.improv-wifi.com/) over USB, as the install page does, to set the
+  WiFi network, then open the link it reports: the page asks you to choose the admin password; or
 - type into the serial console:
   `set {"wifi":{"networks":[{"ssid":"Home","password":"..."}]},"tailscale":{"auth_key":"tskey-auth-..."}}`
 
 Without an auth key, a *Log in to Tailscale* button appears on the Status page once WiFi is
-connected (the link is also printed on the console). `password reset` on the console prints a new
-admin password at any time.
+connected (the link is also printed on the console). A device set up from the console has
+a generated admin password, printed there on the first start; `password reset` prints a new one at any
+time.
 
 ## Tailscale setup
 

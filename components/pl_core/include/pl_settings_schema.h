@@ -79,6 +79,7 @@ typedef struct {
         char ctrl_noise_key[PL_NOISE_KEY_HEX_LEN + 1];  /* 64 hex (lowercase) or "" */
         uint8_t ctrl_transport;             /* pl_ctrl_transport_t */
         bool streaming_map_fetch;
+        bool port_mapping;                  /* ask the router to forward a port */
         uint16_t derp_region;               /* 0 = build default */
         uint8_t max_peers;                  /* 1..64 */
         char priority_peer[16];             /* "" or IPv4 in 100.64.0.0/10 */
