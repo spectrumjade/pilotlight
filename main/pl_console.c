@@ -1,5 +1,7 @@
 /*
- * Serial provisioning console (USB Serial/JTAG).
+ * Serial provisioning console, on the native USB port (USB Serial/JTAG) and on
+ * UART0, which many boards have on a second USB port. Output goes to both;
+ * each has its own input line.
  *
  * A bench tool next to the web UI: provisioning without a network, and a
  * way back in when the admin password is lost. Anyone at the USB port
@@ -20,7 +22,7 @@
  *   factory-reset yes     erase settings, password and Tailscale keys, reboot
  *   reboot                restart now
  *
- * The same port speaks Improv Serial (docs/DESIGN.md 9.3): bytes that form
+ * The same ports speak Improv Serial (docs/DESIGN.md 9.3): bytes that form
  * an Improv frame (header "IMPROV") are taken out of the stream and
  * answered with frames; everything else is console input. So ESP Web
  * Tools, or any Improv client, can set the WiFi network over USB.
@@ -28,6 +30,9 @@
 #include "pl_console.h"
 #include <stdio.h>
 #include <string.h>
+#include "driver/gpio.h"
+#include "driver/uart.h"
+#include "driver/uart_vfs.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_heap_caps.h"
@@ -36,6 +41,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "soc/uart_pins.h"
 #include "esp_app_desc.h"
 #include "pl_improv.h"
 #include "pl_recovery.h"
@@ -432,66 +438,84 @@ static void improv_handle(const pl_improv_frame_t *f) {
     }
 }
 
+/* One serial port's input */
+typedef struct {
+    char *line;
+    size_t len;
+    bool overflow;
+    pl_improv_parser_t parser;
+} port_t;
+
+static void drop_line(port_t *p) {
+    memset(p->line, 0, CONSOLE_LINE_MAX);   /* may have held a password */
+    p->len = 0;
+    p->overflow = false;
+}
+
+static void console_char(port_t *p, uint8_t c) {
+    if (c == '\r' || c == '\n') {
+        out("\n");
+        if (p->overflow) {
+            printf("Line too long (max %d characters)\n", CONSOLE_LINE_MAX - 1);
+            fflush(stdout);
+        } else {
+            p->line[p->len] = '\0';
+            run(p->line);
+        }
+        drop_line(p);
+        out("> ");
+    } else if (c == 0x08 || c == 0x7f) {   /* backspace */
+        if (p->len && !p->overflow) {
+            p->len--;
+            out("\b \b");
+        }
+    } else if (c == 0x03) {                /* Ctrl-C: drop the line */
+        drop_line(p);
+        out("^C\n> ");
+    } else if (c >= 0x20 && c < 0x7f) {
+        if (p->len < CONSOLE_LINE_MAX - 1) {
+            p->line[p->len++] = (char)c;
+            char echo[2] = { (char)c, 0 };
+            out(echo);
+        } else {
+            p->overflow = true;
+        }
+    }
+    /* other control bytes and non-ASCII: ignored */
+}
+
+static void port_input(port_t *p, const uint8_t *buf, int n) {
+    static pl_improv_frame_t frame;
+    for (int i = 0; i < n; i++) {
+        uint8_t spill[8];                   /* bytes that turned out not to be Improv */
+        size_t ns = 0;
+        pl_improv_result_t r = pl_improv_feed(&p->parser, buf[i], &frame, spill, &ns);
+        if (r == PL_IMPROV_FRAME) {
+            improv_handle(&frame);
+            memset(&frame, 0, sizeof(frame));
+        }
+        if (r == PL_IMPROV_PASS) {
+            for (size_t k = 0; k < ns; k++) console_char(p, spill[k]);
+        }
+    }
+}
+
 static void console_task(void *arg) {
     (void)arg;
-    char *line = malloc(CONSOLE_LINE_MAX);
-    if (!line) vTaskDelete(NULL);
-    size_t len = 0;
-    bool overflow = false;
-    static pl_improv_parser_t parser;
-    static pl_improv_frame_t frame;
-    pl_improv_init(&parser);
-    uint8_t pending[8];
-    size_t npending = 0, next = 0;
+    static port_t usb, uart;
+    uint8_t buf[64];
+    usb.line = calloc(1, CONSOLE_LINE_MAX);
+    uart.line = calloc(1, CONSOLE_LINE_MAX);
+    if (!usb.line || !uart.line) vTaskDelete(NULL);
+    pl_improv_init(&usb.parser);
+    pl_improv_init(&uart.parser);
     for (;;) {
-        uint8_t c;
-        if (next < npending) {
-            c = pending[next++];                  /* bytes that turned out not to be Improv */
-        } else {
-            npending = next = 0;
-            uint8_t b;
-            if (usb_serial_jtag_read_bytes(&b, 1, portMAX_DELAY) != 1) continue;
-            pl_improv_result_t r = pl_improv_feed(&parser, b, &frame, pending, &npending);
-            if (r == PL_IMPROV_FRAME) {
-                improv_handle(&frame);
-                memset(&frame, 0, sizeof(frame));
-            }
-            if (r != PL_IMPROV_PASS || npending == 0) continue;
-            c = pending[next++];
-        }
-        if (c == '\r' || c == '\n') {
-            out("\n");
-            if (overflow) {
-                printf("Line too long (max %d characters)\n", CONSOLE_LINE_MAX - 1);
-                fflush(stdout);
-            } else {
-                line[len] = '\0';
-                run(line);
-            }
-            memset(line, 0, CONSOLE_LINE_MAX);   /* may have held a password */
-            len = 0;
-            overflow = false;
-            out("> ");
-        } else if (c == 0x08 || c == 0x7f) {   /* backspace */
-            if (len && !overflow) {
-                len--;
-                out("\b \b");
-            }
-        } else if (c == 0x03) {                /* Ctrl-C: drop the line */
-            memset(line, 0, CONSOLE_LINE_MAX);
-            len = 0;
-            overflow = false;
-            out("^C\n> ");
-        } else if (c >= 0x20 && c < 0x7f) {
-            if (len < CONSOLE_LINE_MAX - 1) {
-                line[len++] = (char)c;
-                char echo[2] = { (char)c, 0 };
-                out(echo);
-            } else {
-                overflow = true;
-            }
-        }
-        /* other control bytes and non-ASCII: ignored */
+        /* Waits for the one, looks at the other every 20 ms: both buffer far more than that */
+        int n = usb_serial_jtag_read_bytes(buf, sizeof(buf), pdMS_TO_TICKS(20));
+        port_input(&usb, buf, n);
+        n = uart_read_bytes(UART_NUM_0, buf, sizeof(buf), 0);
+        port_input(&uart, buf, n);
+        memset(buf, 0, sizeof(buf));
     }
 }
 
@@ -504,6 +528,12 @@ esp_err_t pl_console_start(void) {
      * race on the hardware FIFO. Without a USB host, writes time out
      * quickly instead of blocking. */
     usb_serial_jtag_vfs_use_driver();
+    /* UART0 has no idea whether anyone listens and takes 9 ms for a line of
+     * 100 characters: the buffer keeps that away from the tasks that log. */
+    err = uart_driver_install(UART_NUM_0, 1024, 2048, 0, NULL, 0);
+    if (err != ESP_OK) return err;
+    uart_vfs_dev_use_driver(UART_NUM_0);
+    gpio_pullup_en(U0RXD_GPIO_NUM);           /* nothing connected: no noise */
     if (xTaskCreate(console_task, "console", TASK_STACK, NULL, 2, NULL) != pdPASS) return ESP_ERR_NO_MEM;
     ESP_LOGI(TAG, "Serial console ready; type \"help\"");
     return ESP_OK;

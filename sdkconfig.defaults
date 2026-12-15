@@ -1,4 +1,4 @@
-# Pilot Light sdkconfig defaults (ESP32-S3, Seeed XIAO ESP32-S3).
+# Pilot Light sdkconfig defaults (ESP32-S3 with 8 MB flash and 8 MB octal PSRAM).
 #
 # Build-time defaults only. Runtime settings (WiFi, Tailscale, routes, ...) are
 # configured through the web UI and stored in NVS. NEVER put credentials here.
@@ -11,6 +11,8 @@ CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
+# Without octal PSRAM the app starts anyway and says why it stops (main.c)
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 # Internal RAM is the scarce resource (8 MB PSRAM is mostly idle): only
 # small allocations (<= 1 KB) try internal RAM first; larger ones go to
@@ -26,8 +28,10 @@ CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # MicroLink's built-in confirm-on-CONNECTED is replaced by pl_ota (DESIGN 7.3)
 # CONFIG_ML_OTA_ROLLBACK is not set
 
-# --- Console: native USB Serial/JTAG (also carries Improv-serial) ------------
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# --- Console (also carries Improv-serial): UART0, which many boards have on a
+# second USB port through a serial chip, and the native USB Serial/JTAG port ---
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
 
 # --- Robustness: watchdogs, brownout, panic, coredump -------------------------
 CONFIG_ESP_TASK_WDT_EN=y

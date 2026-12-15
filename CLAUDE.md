@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Pilot Light: ESP-IDF firmware for a Seeed XIAO ESP32-S3 that runs a Tailscale subnet router /
+Pilot Light: ESP-IDF firmware for ESP32-S3 boards (8 MB flash, 8 MB octal PSRAM) that runs a Tailscale subnet router /
 exit node (via MicroLink) and is configured from a built-in web UI. Read docs/DESIGN.md for the
 architecture; it describes the current system and is the reference for behaviour and API.
 

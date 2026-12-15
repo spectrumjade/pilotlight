@@ -234,6 +234,7 @@ static void test_led(void) {
     PL_CHECK_EQ_U(on, 1);
     PL_CHECK(pl_led_on(PL_LED_CONNECTING, 0) && !pl_led_on(PL_LED_CONNECTING, 500));
     PL_CHECK(!pl_led_on(PL_LED_OFF, 0) && pl_led_on(PL_LED_HOLD, 12345));
+    for (int p = PL_LED_OFF; p <= PL_LED_HOLD_RESET; p++) PL_CHECK((pl_led_color(p) != 0) == (p != PL_LED_OFF));
     PL_CHECK_STR(pl_led_name(PL_LED_RESCUE), "rescue AP");
 
     pl_button_t b;

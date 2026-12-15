@@ -1,4 +1,4 @@
-# Pilot Light partition table, 8 MB flash (Seeed XIAO ESP32-S3).
+# Pilot Light partition table, 8 MB flash (larger flash: the rest is unused).
 # See docs/DESIGN.md section 7.1. Two equal OTA slots, no factory app.
 # Name,    Type, SubType,  Offset,   Size,     Flags
 nvs,       data, nvs,      0x9000,   0x10000,

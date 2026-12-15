@@ -1,6 +1,6 @@
 # Hardware test checklist
 
-What can only be checked on a real board (Seeed XIAO ESP32-S3 unless noted). Everything else is
+What can only be checked on a real board (Seeed XIAO ESP32-S3 unless noted; "N8R8" is a generic ESP32-S3 board with a NeoPixel and two USB ports). Everything else is
 covered by the firmware build and the host tests in CI. Tick items off as they pass, and note the
 firmware version you tested. Add items for new features under the matching section.
 
@@ -12,10 +12,16 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 ## Board and boot
 
 - [x] Flashes over the native USB port; the console appears on USB Serial/JTAG.
-- [x] Boot banner shows the version, `Board: Seeed XIAO ESP32-S3`, the running slot and the reset reason.
+- [x] Boot banner shows the version, `Board: ESP32-S3`, the running slot and the reset reason.
 - [x] PSRAM detected (8 MB octal at 80 MHz, no PSRAM errors in the boot log).
 - [x] Partition table in the boot log matches `partitions.csv`.
 - [x] The user LED (orange, GPIO21) is active-low; BOOT presses are seen.
+- [x] N8R8: starts, finds 8 MB PSRAM, the NeoPixel (GPIO48) shows the setup pattern; console and Improv on the native USB port.
+- [x] A build for the other PSRAM type prints "This board is not supported" and restarts after 30 s instead of crashing in a loop.
+- [ ] N8R8, port marked UART/COM: install from the install page, WiFi over Improv, *Visit Device*, console.
+- [ ] N8R8: NeoPixel colors for connecting (amber), login needed (purple), connected (green); BOOT held (white, green, red).
+- [ ] XIAO ESP32-S3 Sense with its camera: the log says GPIO48/38 are in use, or nothing bad happens.
+- [ ] A 16 MB board (N16R8).
 - [ ] Holding BOOT while pressing RESET still enters the ROM download mode.
 - [ ] No brownout or watchdog messages during 10 minutes of running.
 - [ ] 24 h soak: no restarts, internal heap minimum (`status`) stable.

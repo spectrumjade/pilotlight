@@ -11,8 +11,12 @@ that worked and then open a rescue WiFi.
 
 ## Hardware
 
-A **Seeed XIAO ESP32-S3** (8 MB flash, 8 MB PSRAM) and a USB-C power supply. The board's USB port
-is also its serial console.
+An **ESP32-S3 board with at least 8 MB flash and 8 MB PSRAM**, and a USB power supply. Module names
+ending in **R8**, such as N8R8 and N16R8, fit; so does the Seeed XIAO ESP32-S3. Boards with 2 MB PSRAM
+(R2) or none don't work, nor do those with octal flash (N32R8V). One firmware image serves all of them.
+
+The status LED works if it is the XIAO's, or a NeoPixel on GPIO48 or GPIO38, where most boards have it.
+The serial console is on the board's USB port; if it has two ("USB" and "UART" or "COM"), on both.
 
 ## Installing
 

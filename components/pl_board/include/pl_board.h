@@ -18,11 +18,13 @@ extern "C" {
 #define PL_BOARD_UPLINK_ETH   (1u << 1)   /* TODO: Ethernet boards (esp_eth, EMAC or W5500) */
 
 #define PL_BOARD_GPIO_NONE    (-1)
+#define PL_BOARD_PIXELS       2
 
 typedef struct {
     const char *name;
-    int  led_gpio;            /* PL_BOARD_GPIO_NONE if the board has no user LED */
+    int  led_gpio;            /* plain LED; PL_BOARD_GPIO_NONE if there is none */
     bool led_active_low;
+    int  pixel_gpio[PL_BOARD_PIXELS];   /* NeoPixels (WS2812); 0 = none */
     int  button_gpio;         /* PL_BOARD_GPIO_NONE if no usable button */
     bool button_active_low;
     bool button_pullup;       /* enable the internal pull-up */
@@ -32,11 +34,12 @@ typedef struct {
 /* The board selected at build time. */
 const pl_board_t *pl_board_get(void);
 
-/* Configure the LED (off) and the button input. Safe to call once at boot. */
+/* Configure the LEDs (off) and the button input. LED pins that something
+ * else drives are left alone. Call once at boot. */
 esp_err_t pl_board_init(void);
 
-/* Status LED on/off (handles polarity). No-op without an LED. */
-void pl_board_led_set(bool on);
+/* Status LED: 0xRRGGBB on NeoPixels, on unless 0 on a plain LED. */
+void pl_board_led_set(uint32_t rgb);
 
 /* True while the button is held down (handles polarity). False without one. */
 bool pl_board_button_pressed(void);

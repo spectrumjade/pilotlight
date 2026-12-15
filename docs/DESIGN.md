@@ -15,7 +15,7 @@ on an interface it shouldn't answer on, (3) everything else.
 | Item | Choice |
 |---|---|
 | ESP-IDF | **v5.5.6**, pinned in CI (`espressif/idf:v5.5.6`). |
-| Board | Seeed XIAO ESP32-S3 (ESP32-S3R8: 8 MB flash, 8 MB octal PSRAM). User LED on **GPIO21, active-low**; BOOT button on **GPIO0** (a strapping pin, a normal input after reset). Console and Improv on the native USB Serial/JTAG port. Boards are a Kconfig choice in `pl_board`. |
+| Board | Any ESP32-S3 with ≥ 8 MB flash and 8 MB **octal** PSRAM (modules …R8; Seeed XIAO ESP32-S3), one image for all. Octal or quad PSRAM is fixed at build time, so 2 MB (quad) boards would need a second image; on those the app only prints that the board isn't supported. Status LED: a plain one on **GPIO21, active-low** (XIAO) and NeoPixels on **GPIO48** and **GPIO38** (§9.5); BOOT button on **GPIO0** (a strapping pin, a normal input after reset). Console and Improv on the native USB Serial/JTAG port and on UART0, which many boards have on a second USB port. Boards are a Kconfig choice in `pl_board`. |
 | MicroLink | Git submodule at `third_party/microlink`, pinned to the fork's `pilotlight` branch: upstream plus small, separately upstreamable patches (docs/MICROLINK.md). |
 | Other components | `espressif/mdns` from the component registry (`components/pl_uplink/idf_component.yml`, locked in `dependencies.lock`). |
 | UI | Preact + htm, vendored as pinned single-file ES modules in `ui/vendor/` (versions and SHA-256s in `ui/vendor/VERSIONS`). No Node toolchain: `tools/pack_ui.py` gzips `ui/` into a C table at build time. |
@@ -601,7 +601,7 @@ Tailscale state, login link). Once provisioned, the AP serves the normal UI with
 
 ### 9.3 Improv Serial
 
-Improv Serial v1 on the USB Serial/JTAG port, shared with the console: frames are recognised by
+Improv Serial v1 on both serial ports (§9.4), shared with the console: frames are recognised by
 their `IMPROV` header and everything else goes to the console. Supported: get state, get device
 info, get WiFi networks, get network state, and send WiFi settings (the network goes first in the
 list; the reply is the device's URL once connected, or "unable to connect" after 45 s). ESP Web Tools
@@ -623,7 +623,8 @@ builder are pure (`pl_core/pl_improv.c`) and host-tested.
 
 ### 9.4 Serial console
 
-Line-based, on the same port: `help`, `status`, `settings` (secrets redacted), `set <json
+On the native USB Serial/JTAG port and on UART0 (115200 baud); output goes to both, each has its own
+input line. Line-based: `help`, `status`, `settings` (secrets redacted), `set <json
 merge-patch>` (validated and applied like the API, without a trial), `password reset`,
 `rescue-ap on|off`, `reboot`, `factory-reset yes`. It asks for no password: whoever holds the USB
 port can reflash the device anyway. It never prints secrets, and `set` lines are not logged.
@@ -634,17 +635,22 @@ BOOT (GPIO0; holding it *during reset* enters the ROM bootloader, as on any ESP3
 5–15 s → rescue AP on; after ≥ 15 s → factory reset. A press already held at boot is ignored until
 released. The LED gives feedback while held.
 
-LED (GPIO21), patterns in `pl_core/pl_led.c`, highest priority first:
+The boards can't be told apart (same chip), so all the usual LED pins are driven: a plain LED on
+GPIO21 and NeoPixels on GPIO48 and GPIO38, dimmed. At start each pin is first driven both ways for a
+few microseconds at its weakest; if it doesn't follow, another chip holds it (the XIAO Sense has its
+camera on 38 and 48) and it is left alone.
 
-| State | Pattern |
-|---|---|
-| BOOT held | solid; 4 Hz from 5 s (release: rescue AP); 10 Hz from 15 s (release: factory reset) |
-| firmware upload or probation | 10 Hz flicker |
-| rescue AP on | 4 Hz blink |
-| no WiFi settings | double blink every 2 s |
-| Tailscale needs a login / auth failed | triple blink every 2 s |
-| connected | 50 ms heartbeat every 5 s |
-| connecting | 1 Hz blink |
+Patterns and colors in `pl_core/pl_led.c`, highest priority first:
+
+| State | Pattern | NeoPixel |
+|---|---|---|
+| BOOT held | solid; 4 Hz from 5 s (release: rescue AP); 10 Hz from 15 s (release: factory reset) | white, green, red |
+| firmware upload or probation | 10 Hz flicker | white |
+| rescue AP on | 4 Hz blink | green |
+| no WiFi settings | double blink every 2 s | green |
+| Tailscale needs a login / auth failed | triple blink every 2 s | purple |
+| connected | 50 ms heartbeat every 5 s | green |
+| connecting | 1 Hz blink | amber |
 
 `device.led = false` turns off the last two (the states that need attention still show).
 

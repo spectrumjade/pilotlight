@@ -36,6 +36,21 @@ bool pl_led_on(pl_led_pattern_t p, uint32_t ms) {
     }
 }
 
+uint32_t pl_led_color(pl_led_pattern_t p) {
+    switch (p) {
+    case PL_LED_PROVISIONING:
+    case PL_LED_RESCUE:
+    case PL_LED_HOLD_RESCUE:
+    case PL_LED_CONNECTED:    return 0x000c00;      /* green */
+    case PL_LED_CONNECTING:   return 0x0c0400;      /* amber */
+    case PL_LED_NEEDS_LOGIN:  return 0x08000c;      /* purple */
+    case PL_LED_HOLD_RESET:   return 0x100000;      /* red */
+    case PL_LED_UPDATING:
+    case PL_LED_HOLD:         return 0x060606;      /* white */
+    default:                  return 0;
+    }
+}
+
 const char *pl_led_name(pl_led_pattern_t p) {
     static const char *const names[] = { "off", "provisioning", "connecting", "needs login", "connected",
                                          "rescue AP", "updating", "button held", "button: rescue AP",

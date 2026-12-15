@@ -37,6 +37,8 @@ typedef struct {
 
 pl_led_pattern_t pl_led_pick(const pl_led_in_t *in);
 bool pl_led_on(pl_led_pattern_t p, uint32_t ms);
+/* Color of the pattern while lit, 0xRRGGBB, for NeoPixels: dim, they dazzle. */
+uint32_t pl_led_color(pl_led_pattern_t p);
 const char *pl_led_name(pl_led_pattern_t p);
 
 /* ---- button ---- */

@@ -410,7 +410,7 @@ function DevicePage() {
         <input type="text" value=${d.hostname} onInput=${(e) => set('hostname')(e.target.value)}/>
       <//>
       <${Check} checked=${d.led} onChange=${set('led')}
-        help="Solid when connected to the tailnet, slow blink while connecting, fast blink with no network.">Status LED<//>
+        help="A short flash every 5 seconds when connected to the tailnet, steady blinking while connecting. Color LEDs show green and amber.">Status LED<//>
       <${Field} label="Log detail" error=${s.errors['device.log_level']}>
         <select value=${d.log_level} onChange=${(e) => set('log_level')(e.target.value)}>
           ${['error', 'warn', 'info', 'debug', 'verbose', 'none'].map((l) => html`<option value=${l}>${l}</option>`)}
