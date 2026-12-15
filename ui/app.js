@@ -280,7 +280,9 @@ function headline(ts, up) {
     case 'auth failed': return ['Tailscale refused the login', 'The auth key may be expired or used up. Set a new one under Settings > Tailscale.'];
     case 'error': return ['Tailscale stopped with an error', 'See Diagnostics > Logs for the reason.'];
     case 'stopped': return ['Tailscale is not running', null];
-    default: return ['Connecting to Tailscale', `Currently: ${ts.state}.`];
+    default: return ts.not_connected_for_s >= 60
+      ? ["Can't reach Tailscale", `WiFi works, but Tailscale hasn't connected for ${duration(ts.not_connected_for_s)}. Check this network's internet access.`]
+      : ['Connecting to Tailscale', `Currently: ${ts.state}.`];
   }
 }
 
@@ -410,7 +412,7 @@ function DevicePage() {
         <input type="text" value=${d.hostname} onInput=${(e) => set('hostname')(e.target.value)}/>
       <//>
       <${Check} checked=${d.led} onChange=${set('led')}
-        help="A short flash every 5 seconds when connected to the tailnet, steady blinking while connecting. Color LEDs show green and amber.">Status LED<//>
+        help="A short flash every 5 seconds when all is well. When off, it still shows setup, login and safe mode.">Status LED<//>
       <${Field} label="Log detail" error=${s.errors['device.log_level']}>
         <select value=${d.log_level} onChange=${(e) => set('log_level')(e.target.value)}>
           ${['error', 'warn', 'info', 'debug', 'verbose', 'none'].map((l) => html`<option value=${l}>${l}</option>`)}

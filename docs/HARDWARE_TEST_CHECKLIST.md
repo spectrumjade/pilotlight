@@ -19,7 +19,8 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [x] N8R8: starts, finds 8 MB PSRAM, the NeoPixel (GPIO48) shows the setup pattern; console and Improv on the native USB port.
 - [x] A build for the other PSRAM type prints "This board is not supported" and restarts after 30 s instead of crashing in a loop.
 - [ ] N8R8, port marked UART/COM: install from the install page, WiFi over Improv, *Visit Device*, console.
-- [ ] N8R8: NeoPixel colors for connecting (amber), login needed (purple), connected (green); BOOT held (white, green, red).
+- [x] N8R8: with a WiFi network that isn't there, the LED state goes from connecting to no uplink after 60 s (read from the debug log).
+- [ ] N8R8, NeoPixel colors by eye: setup (blue), connecting (amber), login needed (blue, 3), connected (green); no WiFi (red, 1), no Tailscale (red, 2); BOOT held (white, then red).
 - [ ] XIAO ESP32-S3 Sense with its camera: the log says GPIO48/38 are in use, or nothing bad happens.
 - [ ] A 16 MB board (N16R8).
 - [ ] Holding BOOT while pressing RESET still enters the ROM download mode.

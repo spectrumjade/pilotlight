@@ -389,7 +389,7 @@ All JSON. Errors are `{"error": "..."}`, or `422 {"errors": [{path, message}]}` 
 |---|---|
 | `GET /api/health` | `{ok, ts_state, uptime}`; no session. On the rescue AP also `setup`, `provisioned`, `lan_ip`, `ssid`, `auth_url` for the setup page. |
 | `POST /api/login`, `POST /api/logout` | sessions |
-| `GET /api/status` | `device` (hostname, uptime, reset reason, heap, forwarding-guard drops, connection class), `firmware` (§7.2), `tailscale` (state, IPv4/IPv6, `dns_name`, `login_url`, DERP region id/name/connected, advertised routes, `port_mapping` `{method, ip, port}` or null, `exit_dns` counters, peers `[{name, ip, online, direct}]`), `uplink` (SSID, BSSID, RSSI, channel, addresses), `recovery` (failed boots, boot settings, safe mode, pending trial, LKG state, last event, reboot countdown, rescue AP with SSID/password/clients) |
+| `GET /api/status` | `device` (hostname, uptime, reset reason, heap, forwarding-guard drops, connection class), `firmware` (§7.2), `tailscale` (state, `connected_for_s`, `not_connected_for_s` (while the uplink is up), IPv4/IPv6, `dns_name`, `login_url`, DERP region id/name/connected, advertised routes, `port_mapping` `{method, ip, port}` or null, `exit_dns` counters, peers `[{name, ip, online, direct}]`), `uplink` (SSID, BSSID, RSSI, channel, addresses), `recovery` (failed boots, boot settings, safe mode, pending trial, LKG state, last event, reboot countdown, rescue AP with SSID/password/clients) |
 | `GET /api/settings` | current settings, secrets redacted |
 | `PATCH /api/settings` | merge-patch → `{applied, changes, revert_in_s?, needs_confirm?}`; `409` while another change is on trial |
 | `POST /api/settings/confirm` | keep the change on trial now |
@@ -640,19 +640,28 @@ GPIO21 and NeoPixels on GPIO48 and GPIO38, dimmed. At start each pin is first dr
 few microseconds at its weakest; if it doesn't follow, another chip holds it (the XIAO Sense has its
 camera on 38 and 48) and it is left alone.
 
-Patterns and colors in `pl_core/pl_led.c`, highest priority first:
+Patterns and colors in `pl_core/pl_led.c`, highest priority first. `pl_ts` times the outages, for the LED
+and the Status page alike:
 
 | State | Pattern | NeoPixel |
 |---|---|---|
-| BOOT held | solid; 4 Hz from 5 s (release: rescue AP); 10 Hz from 15 s (release: factory reset) | white, green, red |
-| firmware upload or probation | 10 Hz flicker | white |
-| rescue AP on | 4 Hz blink | green |
-| no WiFi settings | double blink every 2 s | green |
-| Tailscale needs a login / auth failed | triple blink every 2 s | purple |
+| BOOT held, < 5 s | solid | white |
+| BOOT held, 5–15 s (release: rescue AP) | 4 Hz | white |
+| BOOT held, ≥ 15 s (release: factory reset) | 10 Hz | red |
+| firmware upload or probation | 10 Hz | white |
+| safe mode | 4 blinks every 2 s | red |
+| setup / rescue AP on, or no WiFi settings | 4 Hz | blue |
+| no uplink for 60 s | 1 blink every 2 s | red |
+| login rejected (auth failed) | 3 blinks every 2 s | red |
+| Tailscale needs a login | 3 blinks every 2 s | blue |
+| uplink up, but Tailscale not connected for 60 s | 2 blinks every 2 s | red |
+| connecting | 1 Hz | amber |
 | connected | 50 ms heartbeat every 5 s | green |
-| connecting | 1 Hz blink | amber |
 
-`device.led = false` turns off the last two (the states that need attention still show).
+The pattern alone tells the states apart on a plain LED, as far as it matters; the color says what
+kind it is: green works, amber is busy, blue waits for someone, red is a problem, white is the button
+or an update. `device.led = false` hides connected, connecting and the two connection problems (the
+states that need someone at the device still show).
 
 ### 9.6 Factory reset
 

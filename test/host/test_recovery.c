@@ -209,33 +209,51 @@ static void test_led(void) {
     PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_OFF);
     in.connected = false;
     PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_OFF);
-    in.needs_login = true;                                   /* needs attention: shown even if off */
+    in.no_uplink_s = in.no_tailscale_s = PL_LED_PROBLEM_S;
+    PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_OFF);
+    in.needs_login = true;                                   /* needs someone: shown even if off */
     PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_NEEDS_LOGIN);
+    in.auth_failed = true;
+    PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_AUTH_FAILED);
+    in.led_enabled = true;                                   /* without WiFi nobody can log in */
+    PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_NO_UPLINK);
     in.provisioned = false;
-    PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_PROVISIONING);
+    PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_SETUP);
+    in.provisioned = true;
     in.rescue_ap = true;
-    PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_RESCUE);
+    PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_SETUP);
+    in.safe_mode = true;
+    PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_SAFE_MODE);
     in.updating = true;
     PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_UPDATING);
     in.hold = 2;
     PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_HOLD_RESCUE);
     in = (pl_led_in_t){ .led_enabled = true, .provisioned = true };
     PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_CONNECTING);
+    in.no_uplink_s = PL_LED_PROBLEM_S - 1;                   /* a short dropout is no problem */
+    PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_CONNECTING);
+    in.no_uplink_s = 0;
+    in.no_tailscale_s = PL_LED_PROBLEM_S;
+    PL_CHECK_EQ_U(pl_led_pick(&in), PL_LED_NO_TAILSCALE);
 
     /* pattern duty: count "on" 100 ms samples over a period */
-    int on = 0;
-    for (uint32_t ms = 0; ms < 2000; ms += 100) on += pl_led_on(PL_LED_PROVISIONING, ms);
-    PL_CHECK_EQ_U(on, 2);
-    on = 0;
-    for (uint32_t ms = 0; ms < 2000; ms += 100) on += pl_led_on(PL_LED_NEEDS_LOGIN, ms);
-    PL_CHECK_EQ_U(on, 3);
+    const struct { pl_led_pattern_t p; unsigned n; } counts[] = {
+        { PL_LED_NO_UPLINK, 1 }, { PL_LED_NO_TAILSCALE, 2 }, { PL_LED_NEEDS_LOGIN, 3 },
+        { PL_LED_AUTH_FAILED, 3 }, { PL_LED_SAFE_MODE, 4 },
+    };
+    unsigned on;
+    for (int i = 0; i < 5; i++) {
+        on = 0;
+        for (uint32_t ms = 0; ms < 2000; ms += 100) on += pl_led_on(counts[i].p, ms);
+        PL_CHECK_EQ_U(on, counts[i].n);
+    }
     on = 0;
     for (uint32_t ms = 0; ms < 5000; ms += 100) on += pl_led_on(PL_LED_CONNECTED, ms);
     PL_CHECK_EQ_U(on, 1);
     PL_CHECK(pl_led_on(PL_LED_CONNECTING, 0) && !pl_led_on(PL_LED_CONNECTING, 500));
     PL_CHECK(!pl_led_on(PL_LED_OFF, 0) && pl_led_on(PL_LED_HOLD, 12345));
     for (int p = PL_LED_OFF; p <= PL_LED_HOLD_RESET; p++) PL_CHECK((pl_led_color(p) != 0) == (p != PL_LED_OFF));
-    PL_CHECK_STR(pl_led_name(PL_LED_RESCUE), "rescue AP");
+    PL_CHECK_STR(pl_led_name(PL_LED_SETUP), "setup");
 
     pl_button_t b;
     pl_button_init(&b);

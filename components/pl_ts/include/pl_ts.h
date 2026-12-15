@@ -35,6 +35,8 @@ typedef struct {
     uint16_t portmap_port;
     int peer_count;
     uint32_t connected_for_s;          /* 0 if not CONNECTED */
+    uint32_t no_uplink_s;              /* how long the uplink has been down (0: up) */
+    uint32_t no_tailscale_s;           /* how long the uplink has been up without CONNECTED */
     uint32_t init_failures;
     char auth_url[MICROLINK_AUTH_URL_MAX];   /* set in NEEDS_LOGIN */
     char advertised_routes[128];       /* what was passed to microlink_init (may be cut short) */

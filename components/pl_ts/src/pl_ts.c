@@ -265,6 +265,19 @@ static void poll_state(void) {
     }
 }
 
+/* For how long has what been missing? A restart of MicroLink doesn't start over. */
+static void track_outages(bool uplink_up) {
+    static int64_t uplink_ok_us, ts_ok_us;
+    int64_t now = esp_timer_get_time();
+    xSemaphoreTake(s_mux, portMAX_DELAY);
+    bool connected = s_status.running && s_status.state == ML_STATE_CONNECTED;
+    if (uplink_up) uplink_ok_us = now;
+    if (!uplink_up || connected) ts_ok_us = now;
+    s_status.no_uplink_s = (uint32_t)((now - uplink_ok_us) / 1000000);
+    s_status.no_tailscale_s = (uint32_t)((now - ts_ok_us) / 1000000);
+    xSemaphoreGive(s_mux);
+}
+
 static void ts_task(void *arg) {
     (void)arg;
     bool uplink_up = false;
@@ -301,6 +314,7 @@ static void ts_task(void *arg) {
             if (!ml_bring_up()) next_init_us = esp_timer_get_time() + (int64_t)INIT_RETRY_MS * 1000;
         }
         poll_state();
+        track_outages(uplink_up);
     }
 }
 

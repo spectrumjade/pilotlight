@@ -259,6 +259,7 @@ static void add_tailscale(cJSON *doc) {
     if (ts->dns_name[0]) cJSON_AddStringToObject(t, "dns_name", ts->dns_name);
     else cJSON_AddNullToObject(t, "dns_name");
     cJSON_AddNumberToObject(t, "connected_for_s", ts->connected_for_s);
+    cJSON_AddNumberToObject(t, "not_connected_for_s", ts->no_tailscale_s);
     cJSON_AddStringToObject(t, "advertised_routes", ts->advertised_routes);
     cJSON_AddNumberToObject(t, "peer_count", ts->peer_count);
     pl_exitdns_stats_t ed;

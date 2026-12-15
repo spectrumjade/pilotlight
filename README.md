@@ -16,6 +16,17 @@ ending in **R8**, such as N8R8 and N16R8, fit; so does the Seeed XIAO ESP32-S3. 
 (R2) or none don't work, nor do those with octal flash (N32R8V). One firmware image serves all of them.
 
 The status LED works if it is the XIAO's, or a NeoPixel on GPIO48 or GPIO38, where most boards have it.
+
+| NeoPixel | Meaning |
+|---|---|
+| green | connected (a short flash every 5 s) |
+| amber | connecting, give it a moment |
+| blue | waits for you: fast = join its setup WiFi, 3 blinks = log in to Tailscale |
+| red | problem: 1 blink = no WiFi, 2 = Tailscale can't be reached, 3 = login rejected, 4 = safe mode |
+| white | BOOT is held, or an update is running |
+
+A single-color LED blinks the same way.
+
 The serial console is on the board's USB port; if it has two ("USB" and "UART" or "COM"), on both.
 
 ## Installing
