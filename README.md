@@ -1,13 +1,11 @@
 # Pilot Light
 
-Open-source ESP-IDF firmware that turns a small ESP32-S3 board into an always-on
-**Tailscale subnet router and/or exit node**, configured at runtime from a web UI. Leave it on
-someone's network (a relative's home, a small office) and reach that network remotely over your
-tailnet. The Tailscale stack is [MicroLink](https://github.com/CamM2325/microlink).
+Pilot Light turns a small ESP32-S3 board into an always-on **Tailscale subnet router and exit node**.
+Leave it plugged in at a relative's home or a small office, and reach that network from anywhere on
+your tailnet. You set it up and manage it from a web page.
 
-It is built to stay reachable without anyone on site: a bad settings change undoes itself, new
-firmware rolls back if it can't reconnect, and repeated failures fall back to the last settings
-that worked and then open a rescue WiFi.
+It is built to run without anyone on site: if a settings change or an update cuts it off, it undoes
+the change by itself.
 
 ## Hardware
 
@@ -19,66 +17,81 @@ Any ESP32-S3 board with at least 8 MB of flash and 8 MB of PSRAM is supported. R
 
 ## Installing
 
-Open the [install page](https://pilotlight.gerace.dev/) in Chrome or Edge on a computer,
-plug in the board and follow the steps. On a board that already runs Pilot Light, leave
-*Erase device* unticked to keep its settings.
+1. Open the [install page](https://pilotlight.gerace.dev/) in Chrome or Edge on a computer, plug in the
+   board and follow the steps.
+2. When asked, connect the board to your WiFi, then choose *Visit Device*.
+3. Choose an admin password.
+4. Press *Log in to Tailscale* on the Status page.
 
-Or download the `-usb.zip` of a [release](https://github.com/spectrumjade/pilotlight/releases),
-unpack it, and in that folder run `esptool --chip esp32s3 write_flash @flash_args` (this keeps the
-settings too; run `esptool --chip esp32s3 erase_flash` first to erase them). Then go on with
-[First setup](#first-setup).
+If the board already runs Pilot Light, updating keeps its settings.
 
-## Building and flashing
+**If you weren't asked for WiFi,** connect a phone or computer to the board's own WiFi, `PilotLight-XXXX`,
+and open `http://192.168.4.1/`. The password for that WiFi is printed on the [serial
+console](#serial-console) when the board starts.
 
-Requirements: ESP-IDF **v5.5.6**.
+## Sharing a network
 
-```sh
-git clone --recurse-submodules <this repo>
-cd pilotlight
-idf.py set-target esp32s3
-idf.py build                       # fails if the app exceeds 85% of an OTA slot
-idf.py -p <port> flash monitor
-```
+On the *Routing* page, enter the networks to share (such as `192.168.1.0/24`), or turn on the exit node.
+Then approve them in the Tailscale admin console: *Machines*, the device, *Edit route settings*.
 
-No credentials are compiled into the firmware; everything is set at runtime. Don't put secrets in
-`sdkconfig.defaults`. Local build overrides (log levels and the like) go in `sdkconfig.local`,
-which is git-ignored and applied when `sdkconfig` is created (run `idf.py fullclean` after editing
-it).
+Good to know:
+- **Turn off key expiry** for the device in the Tailscale admin console. Otherwise it drops off your
+  tailnet when its key expires, until you log in again.
+- **If a shared network isn't reachable,** check that the device you're connecting from accepts subnet
+  routes. It's an option in some Tailscale apps.
+- **If you use your own access rules,** allow yourself port 80 on the device, or you can't open its web
+  page over the tailnet. See the [example](#example-access-rules).
+- **Headscale** works too: enter your server and its key on the *Tailscale* page. The key is at
+  `https://<server>/key?v=131`.
 
-To build exactly as CI does (pinned `espressif/idf:v5.5.6` container, needs Docker):
+## Managing it
 
-```sh
-tools/ci_build.sh
-```
+Open the device's name or address in a browser, from the same network (`http://<name>.local/`) or over
+your tailnet (`http://<name>/`). The Status page shows both. From there you can change every setting,
+install updates, back up the settings and look at the logs.
 
-## First setup
+**Updates:** download the `.bin` file of the latest
+[release](https://github.com/spectrumjade/pilotlight/releases) and install it on the *Firmware* page. If
+the new version can't connect, the device goes back to the old one.
 
-A freshly flashed device has no settings, so it opens the setup WiFi `PilotLight-XXXX`. Its
-password is printed on the serial console (`idf.py monitor`, or any serial terminal) at every
-start. Then either:
-- join that WiFi and open `http://192.168.4.1/` (phones usually open it by themselves): choose the
-  WiFi network, optionally paste a Tailscale auth key, and choose an admin password; or
-- use [Improv Serial](https://www.improv-wifi.com/) over USB, as the install page does, to set the
-  WiFi network, then open the link it reports: the page asks you to choose the admin password; or
-- type into the serial console:
-  `set {"wifi":{"networks":[{"ssid":"Home","password":"..."}]},"tailscale":{"auth_key":"tskey-auth-..."}}`
+**Forgot the password?** Type `password reset` on the [serial console](#serial-console).
 
-Without an auth key, a *Log in to Tailscale* button appears on the Status page once WiFi is
-connected (the link is also printed on the console). A device set up from the console has
-a generated admin password, printed there on the first start; `password reset` prints a new one at any
-time.
+## Status light
 
-## Tailscale setup
+| Color | Meaning |
+|---|---|
+| green | connected (a short flash every 5 s) |
+| amber | connecting, give it a moment |
+| blue | waits for you: fast = join its setup WiFi, 3 blinks = log in to Tailscale |
+| red | problem: 1 blink = no WiFi, 2 = Tailscale can't be reached, 3 = login rejected, 4 = safe mode |
+| white | BOOT is held, or an update is running |
 
-- **Auth key:** a tagged, reusable or one-off key with **key expiry disabled** for the device is
-  the robust choice. A device added by interactive login can't renew an expired node key by
-  itself.
-- **Routes:** set them on the *Routing* page, then approve each subnet route and the exit node in
-  the Tailscale admin console (Machines → the device → Edit route settings), or let
-  `autoApprovers` do it. The client must accept subnet routes too: if an approved subnet isn't
-  reachable, look for the subnet routing option in its Tailscale app's settings.
-- **Access policy:** MicroLink enforces your tailnet policy, so with a custom policy the admins
-  need access to port 80 on the device for the web UI. An example with a `tag:pilotlight` tag:
+On boards with a single-color light, the blinking is the same.
+
+## If something goes wrong
+
+Left alone, the device keeps trying: it restarts its Tailscale connection, then itself. If it keeps
+failing to start, it goes back to the last settings that worked, then opens its rescue WiFi. As a last resort it starts in safe
+mode, on default settings, and keeps yours so that you can restore them.
+
+**A settings change that cuts the device off** is undone after 3 minutes.
+
+**Rescue WiFi:** hold the BOOT button for 5 seconds, until the light blinks fast, and let go. Join
+`PilotLight-XXXX` and open `http://192.168.4.1/`. Its password is on the *Recovery* page, so note it down
+before you leave the device somewhere.
+
+**Factory reset:** hold BOOT for 15 seconds, until the light flickers, and let go. This erases
+everything.
+
+### Serial console
+
+Connect the board to a computer over USB and open *Logs & Console* on the install page, or any serial
+terminal at 115200 baud. Type `help` for the commands.
+
+### Example access rules
+
+These let admins open the device's web page, and members use the network behind it and the exit node.
+They assume that the device has the tag `tag:pilotlight`.
 
 ```jsonc
 {
@@ -96,102 +109,12 @@ time.
 }
 ```
 
-- **As an exit node,** the device also answers its clients' DNS, using the DNS servers of the
-  network it is on. If the firewall or another device already routes the same subnet, Tailscale
-  sends that subnet's traffic there instead.
-- **Headscale:** set the control server and its Noise public key on the *Tailscale* page (the key
-  is at `https://<server>/key?v=131`). A custom server is reached over HTTPS by default.
-
-## Status light
-
-| Color | Meaning |
-|---|---|
-| green | connected (a short flash every 5 s) |
-| amber | connecting, give it a moment |
-| blue | waits for you: fast = join its setup WiFi, 3 blinks = log in to Tailscale |
-| red | problem: 1 blink = no WiFi, 2 = Tailscale can't be reached, 3 = login rejected, 4 = safe mode |
-| white | BOOT is held, or an update is running |
-
-On boards with a single-color light, the blinking is the same.
-
-## Web UI
-
-Open `http://<hostname>.local/` (or the device's address) from the same network, or from your
-tailnet its MagicDNS name (`http://<hostname>/`, or the full `<hostname>.<tailnet>.ts.net` shown on
-Status) or tailnet address, and log in with the admin password. It shows the connection state,
-peers and network, and has every setting, a WiFi scan, ping and TCP tests, the device log, crash
-reports, backup and restore of the settings, firmware updates, and restart / factory reset.
-
-Plain HTTP on purpose: over the tailnet the traffic is already encrypted by WireGuard, and on the
-LAN the password is sent once per session rather than with each request. Requests must name the
-device by its address, hostname, `<hostname>.local`, its MagicDNS name or a name listed under
-*Web access* (protection against DNS rebinding). Web access on the LAN or the tailnet can each be
-turned off (not both). On the LAN the device answers mDNS for `<hostname>.local` and announces the
-web page (`_http._tcp`) while LAN access is on.
-
-## Recovery
-
-The device looks after itself when left alone:
-- If Tailscale stays disconnected it restarts Tailscale (after 5 min), then itself (after 15 min,
-  waiting longer after each failed start, up to an hour).
-- After 3 failed starts in a row it goes back to the last settings that worked (*last-known-good*:
-  settings become that after 10 min connected), and after 4 it also opens the rescue WiFi. If even
-  that keeps failing it starts in *safe mode* on defaults, with your settings kept for restoring.
-- A change to WiFi, Tailscale or web access made over the web is **on trial** for 3 minutes: if
-  Tailscale doesn't reconnect (or, for web access, the page can't reach the device any more), it
-  is undone and the device restarts. The undone settings can be restored from *Recovery*.
-- A watchdog restarts the device if one of its tasks or its web server stops responding.
-
-All the timings are under *Settings › Recovery*. Restarts you ask for, firmware rollbacks and
-resets from the USB port don't count as failed starts.
-
-**Rescue WiFi.** `PilotLight-XXXX`, with a password shown on the *Recovery* page and printed on
-the serial console at every start. It comes on when the device has no WiFi settings, after
-repeated failed starts, or when you hold **BOOT for 5 seconds** (the LED switches to a fast blink:
-let go). Join it and open `http://192.168.4.1/`. Holding BOOT for **15 seconds** (the LED
-flickers) is a factory reset.
-
-**LED:** heartbeat = connected; 1 Hz blink = connecting; double blink = no WiFi settings; triple
-blink = Tailscale needs a login; fast blink = rescue WiFi on; flicker = firmware update. The
-heartbeat and connecting blink can be turned off (*Settings › Device*).
-
-**Serial console** (USB, 115200 baud, `help` lists the commands): `status`, `settings`,
-`set <json>`, `password reset`, `rescue-ap on|off`, `reboot`, `factory-reset yes`.
-
-## Firmware updates
-
-Download `pilotlight-<version>.bin` from the
-[releases](https://github.com/spectrumjade/pilotlight/releases) (or build `build/pilotlight.bin`) and
-install it from the *Firmware* page, or from a terminal:
-
-```sh
-read -rs PL_PW; export PL_PW        # the admin password, typed silently
-tools/pl_ota_push.py --image pilotlight-1.2.0.bin pilotlight-a03ba8 100.101.102.103
-```
-
-The device writes the image to its other slot and restarts into it. The new firmware is on
-probation until it has been connected to Tailscale for 10 s and its web server answers (5 min by
-default, `ota.confirm_timeout_s`). If that doesn't happen, or it crashes or loses power first, the
-device goes back to the previous firmware by itself and says so on the Status and Firmware pages.
-The push script reports each device as OK, ROLLED-BACK or FAILED (`--parallel N`, `--keep-going`
-for fleets).
-
 ## Development
 
-The pure-logic modules (`components/pl_core`) are unit-tested on the host with ASan/UBSan:
+[docs/BUILDING.md](docs/BUILDING.md) explains how to build, flash and test the firmware, and how to update
+several devices from a terminal. [docs/DESIGN.md](docs/DESIGN.md) describes how it works.
 
-```sh
-cmake -S test/host -B build-host
-cmake --build build-host && ctest --test-dir build-host --output-on-failure
-```
-
-CI runs these tests and the firmware build on every push.
-
-- [docs/DESIGN.md](docs/DESIGN.md): architecture, settings, API, recovery
-- [docs/RELEASING.md](docs/RELEASING.md): versions, releases and the install page
-- [docs/MICROLINK.md](docs/MICROLINK.md): the MicroLink fork and how to update it
-- [docs/HARDWARE_TEST_CHECKLIST.md](docs/HARDWARE_TEST_CHECKLIST.md): what needs a real board
-- [docs/BACKLOG.md](docs/BACKLOG.md): enhancements not built yet
+The Tailscale part is [MicroLink](https://github.com/CamM2325/microlink).
 
 ## License
 

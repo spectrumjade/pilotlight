@@ -42,13 +42,12 @@
     <h2 id="erase">Keep or erase what's on the board</h2>
     <dl>
       <dt>The board already runs Pilot Light</dt>
-      <dd>Leave <em>Erase device</em> unticked. WiFi, Tailscale and all other settings are kept, and
-        the board stays the same machine in your tailnet. If the board is recognized you get
-        <em>Update</em> instead, which never erases.</dd>
+      <dd>Choose <em>Update</em>. It keeps all settings. If you're asked about <em>Erase device</em>
+        instead, leave it unticked.</dd>
       <dt>The board is new, or ran something else</dt>
-      <dd>Tick <em>Erase device</em>, so that nothing the old firmware left behind gets in the way.</dd>
+      <dd>Tick <em>Erase device</em>.</dd>
       <dt>You're giving the board away</dt>
-      <dd>Tick <em>Erase device</em>. It holds your WiFi password and Tailscale keys.</dd>
+      <dd>Erase it first. It holds your WiFi password and Tailscale login.</dd>
     </dl>
   </section>
 
@@ -57,21 +56,22 @@
     <ol>
       <li>After installing, the same dialog offers to connect the board to WiFi. Do that, then choose
         <em>Visit Device</em>.</li>
-      <li>Choose an admin password. The board asks for it the first time you open it this way.</li>
-      <li>Press <em>Log in to Tailscale</em> on the Status page, then choose what to share on the
-        Routing page and approve it in the Tailscale admin console.</li>
+      <li>Choose an admin password.</li>
+      <li>Press <em>Log in to Tailscale</em> on the Status page.</li>
+      <li>Choose what to share on the <em>Routing</em> page, then approve it in the Tailscale admin
+        console.</li>
     </ol>
-    <p>No WiFi step in the dialog? Join the board's own WiFi, <code>PilotLight-XXXX</code>, whose
-      password is in the same log, and open <code>http://192.168.4.1/</code>.</p>
+    <p>No WiFi step in the dialog? Join the board's own WiFi, <code>PilotLight-XXXX</code>, and
+      open <code>http://192.168.4.1/</code>. Its password is under <em>Logs &amp; Console</em> in the
+      dialog, printed when the board starts.</p>
   </section>
 
   <section aria-labelledby="update">
     <h2 id="update">Updating without USB</h2>
-    <p>A board that's already running can be updated from its own web page: download
+    <p>You can also update a board from its own web page: download
       <code>pilotlight-{{version}}.bin</code> from the
       <a href="{{repo}}/releases/tag/v{{version}}">release</a> and install it under <em>Firmware</em>.
-      If the new version can't reconnect to Tailscale, the board goes back to the old one by itself.
-      An install over USB doesn't have that safety net.</p>
+      If the new version can't connect, the board goes back to the old one by itself.</p>
   </section>
 
   <footer>

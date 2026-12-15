@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Pinned ESP-IDF release (docs/DESIGN.md section 1). Change here and in the README together.
+  # Pinned ESP-IDF release (docs/DESIGN.md section 1). Change here and in docs/BUILDING.md together.
   IDF_VERSION: v5.5.6
 
 jobs:

@@ -85,7 +85,8 @@ Keep them describing the current state, with no development history:
   new hardware-facing behaviour and tick what was verified (say what wasn't).
 - docs/BACKLOG.md — enhancements not built yet.
 - docs/RELEASING.md — versions (git tags), releases, install page.
-- README.md — the user guide.
+- README.md — the user guide: plain words, no internals.
+- docs/BUILDING.md — building, flashing and testing.
 
 ## Workflow
 

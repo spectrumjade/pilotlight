@@ -2,7 +2,7 @@
 #
 # Build-time defaults only. Runtime settings (WiFi, Tailscale, routes, ...) are
 # configured through the web UI and stored in NVS. NEVER put credentials here.
-# A git-ignored `sdkconfig.local` may hold developer overrides; see README.
+# A git-ignored `sdkconfig.local` may hold developer overrides; see docs/BUILDING.md.
 
 CONFIG_IDF_TARGET="esp32s3"
 
