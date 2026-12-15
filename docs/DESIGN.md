@@ -210,6 +210,22 @@ but not the device at its own LAN address. lwIP picks the interface for a reply 
 address (ESP-IDF's `ip4_route_src_hook`), so the answer leaves over WiFi toward the router instead
 of going back into the tunnel. Use the tailnet address or MagicDNS name.
 
+### 4.8 Direct connections and NAT
+
+Peers talk through a Tailscale relay (DERP) until a direct path answers a probe (DISCO). MicroLink
+offers its peers these addresses, and probes all of theirs, every 15 s while relayed:
+
+- **LAN address**, for peers on the same network.
+- **Public IPv6 address**, if the network has IPv6. No NAT is involved: both ends' firewalls open
+  when both send, so this is the path that usually works behind a difficult IPv4 NAT.
+- **Public IPv4 address and port** from STUN. Useless if the NAT picks a different port per
+  destination (logged as `Symmetric NAT detected`). The public address with port 51820 is then
+  offered too, which works if the router forwards UDP 51820 to the device.
+
+An address a peer's probe arrives from is tried as well. With a difficult NAT at both ends, no IPv6
+and no forwarded port, traffic stays relayed. Ports are not requested from the router (NAT-PMP, PCP,
+UPnP).
+
 ---
 
 ## 5. Settings
@@ -624,8 +640,8 @@ What Pilot Light relies on, verified in MicroLink's source (details and the fork
 docs/MICROLINK.md):
 - Routes are parsed only in `microlink_init()`, so route changes need a full reinit.
 - `microlink_rebind()` moves a session to a new interface; it blocks ~300 ms and returns
-  `ESP_ERR_INVALID_STATE` while idle. It recreates the IPv4 DISCO and STUN sockets but not the
-  IPv6 DISCO socket (a possible upstream fix, only if that socket proves to go stale).
+  `ESP_ERR_INVALID_STATE` while idle. It recreates the DISCO and STUN sockets and forgets the old
+  network's public addresses and NAT type.
 - NAPT is enabled on the WireGuard netif, so it doesn't depend on the active uplink.
 - `CONFIG_ML_MAX_PEERS` is the cap; `max_peers` is clamped to it at init.
 - With `CONFIG_ML_ENABLE_CONFIG_HTTPD=n`, MicroLink's NVS config overrides don't apply.

@@ -9,9 +9,6 @@ Enhancements that aren't built yet. Newest notes at the end of each item.
   setting is only a fallback for when the control server assigns none.
 - **Ethernet uplink** (`pl_uplink_eth.c`: internal EMAC or W5500 via `esp_eth`, ifkey `ETH_DEF`,
   registered ahead of WiFi). The uplink interface is ready for it (docs/DESIGN.md §3.2).
-- **IPv6 DISCO socket on rebind.** `microlink_rebind()` doesn't recreate MicroLink's IPv6 DISCO
-  socket. A small upstream patch, worth doing only if that socket proves to go stale after a
-  network change.
 - **Zero-copy WireGuard receive.** Off for the reasons in docs/DESIGN.md §10; measure throughput
   through a subnet route first, and enable it only with a patch that binds its socket to the active
   uplink.
@@ -19,10 +16,8 @@ Enhancements that aren't built yet. Newest notes at the end of each item.
   (docs/DESIGN.md §4.7). Needs a replacement for ESP-IDF's source-route hook that sends answers for
   tailnet addresses into the tunnel. The tailnet address works, so this is a convenience.
 - **Exit-node DNS over TCP** to the upstream server when an answer comes back truncated.
-- **Find out why tailnet traffic is relayed (DERP) instead of direct.** Seen with a phone on cellular
-  using the exit node. The device logs `Symmetric NAT detected: port 9415 vs 11152`: the router
-  (OPNsense) gives each destination a different source port. Check its outbound NAT (static port) and
-  NAT-PMP/UPnP first, then MicroLink's NAT detection and endpoint reporting.
+- **Ask the router for a port (NAT-PMP, PCP, UPnP)**, for direct connections behind a difficult NAT
+  without IPv6 (docs/DESIGN.md §4.8). The last common method official clients have and we don't.
 - **Make tunnel traffic faster, if possible.** A speed test from a phone on the same WiFi, using the
   exit node over a direct connection, gives 2-3 Mbit/s. Measure where the time goes first (decryption,
   queue hops, WiFi), then try: WiFi AMPDU (off), `-O2` instead of `-Os` for the packet path, queue

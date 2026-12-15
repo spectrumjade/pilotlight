@@ -64,6 +64,8 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [ ] Exit-node DNS under load: many parallel lookups from a tailnet peer all answered, no restart; bad requests refused; port 8053 closed on the LAN address.
 - [x] Subnet route: a phone on cellular (relayed), not using an exit node, reaches a LAN host through an advertised `/32`, and split DNS to that address works; the other router for the subnet was offline (b317d0b).
 - [x] Subnet route for a whole subnet (`/24`): the same phone reaches two LAN hosts, and names resolve by split DNS to a server in the subnet; the other router was offline (b317d0b).
+- [x] Direct connection over IPv6 to a phone on cellular, behind a difficult IPv4 NAT: direct about 12 s after leaving WiFi, and again about 10 s after a reconnect with a new address; no restart, at least 47 KB internal memory free.
+- [ ] Direct connection over IPv4 only: a peer behind an ordinary NAT, and UDP 51820 forwarded to the device behind a difficult one.
 - [ ] A `/32` takes priority over another online router's wider route.
 - [x] `ctrl_transport = tls` against Tailscale: certificate verified, connected; costs ~30 KB internal RAM while up.
 - [x] Status shows the MagicDNS name and the relay region by name; `/api/derp-regions` lists the regions with names.
