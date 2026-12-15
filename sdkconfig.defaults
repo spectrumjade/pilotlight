@@ -11,8 +11,8 @@ CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
-# Without octal PSRAM the app starts anyway and says why it stops (main.c)
-CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+# Leave SPIRAM_IGNORE_NOTFOUND off: it makes WiFi and lwIP use the buffer
+# settings for chips without PSRAM. A board without octal PSRAM restarts in a loop.
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 # Internal RAM is the scarce resource (8 MB PSRAM is mostly idle): only
 # small allocations (<= 1 KB) try internal RAM first; larger ones go to
@@ -78,6 +78,10 @@ CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 # --- WiFi: low-latency tuning from MicroLink's examples -----------------------
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=10
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
+# TX buffers reserved up front (~26 KB), and a queue for when they are all in use
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER=y
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_CACHE_TX_BUFFER_NUM=32
 CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n
 CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=n
 

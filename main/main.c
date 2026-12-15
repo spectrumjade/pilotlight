@@ -153,21 +153,13 @@ static void status_loop(void) {
 
 #define LOG_RING_BYTES (64 * 1024)   /* PSRAM; about 800 lines */
 
-/* The image is built for octal PSRAM. Without it nothing here fits in memory:
- * say so instead of crashing in a loop. The restart covers a one-off failure. */
-static void require_psram(void) {
-    if (esp_psram_is_initialized()) return;
-    for (int i = 0; i < 10; i++) {
-        printf("\nThis board is not supported: Pilot Light needs an ESP32-S3 with 8 MB of octal PSRAM "
-               "(module names ending in R8, e.g. N8R8 or N16R8).\n");
-        fflush(stdout);
-        vTaskDelay(pdMS_TO_TICKS(3000));
-    }
-    esp_restart();
-}
+/* Reserved WiFi TX buffers and the queue behind them: what the load tests ran
+ * with. SPIRAM_IGNORE_NOTFOUND, for one, silently turns both off. */
+#if !CONFIG_ESP_WIFI_STATIC_TX_BUFFER || !CONFIG_ESP_WIFI_CACHE_TX_BUFFER_NUM
+#error "WiFi TX buffers must be static, with a cache queue (see sdkconfig.defaults)"
+#endif
 
 void app_main(void) {
-    require_psram();
     esp_err_t err = pl_diag_log_start(LOG_RING_BYTES);
     print_banner();
     if (err != ESP_OK) ESP_LOGE(TAG, "Log ring unavailable: %s", esp_err_to_name(err));

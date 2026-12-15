@@ -17,7 +17,6 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [x] Partition table in the boot log matches `partitions.csv`.
 - [x] The user LED (orange, GPIO21) is active-low; BOOT presses are seen.
 - [x] N8R8: starts, finds 8 MB PSRAM, the NeoPixel (GPIO48) shows the setup pattern; console and Improv on the native USB port.
-- [x] A build for the other PSRAM type prints "This board is not supported" and restarts after 30 s instead of crashing in a loop.
 - [x] N8R8, port marked UART/COM: update from the install page, WiFi over Improv, *Visit Device*, login to Tailscale.
 - [x] N8R8: with a WiFi network that isn't there, the LED state goes from connecting to no uplink after 60 s (read from the debug log).
 - [x] N8R8, NeoPixel by eye: setup (blue), connecting (amber), login needed (blue, 3), connected (green).
@@ -69,6 +68,7 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [x] Exit-node DNS: names resolve on a phone using the device as exit node (95 queries answered, none failed or refused).
 - [ ] Exit-node DNS: names local to the LAN resolve too.
 - [x] Internal memory under load: speed tests from a phone on the same WiFi (direct connection, exit node, 2-3 Mbit/s) leave at least 50 KB free, with no restart or Tailscale drop (b317d0b).
+- [ ] The same on the build with the UART console and NeoPixel support (0.2.1).
 - [ ] Exit-node DNS under load: many parallel lookups from a tailnet peer all answered, no restart; bad requests refused; port 8053 closed on the LAN address.
 - [x] Subnet route: a phone on cellular (relayed), not using an exit node, reaches a LAN host through an advertised `/32`, and split DNS to that address works; the other router for the subnet was offline (b317d0b).
 - [x] Subnet route for a whole subnet (`/24`): the same phone reaches two LAN hosts, and names resolve by split DNS to a server in the subnet; the other router was offline (b317d0b).
