@@ -13,9 +13,10 @@ CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 # Internal RAM is the scarce resource (8 MB PSRAM is mostly idle): only
-# small allocations (<= 4 KB, e.g. MicroLink's 1.4 KB packet buffers) try
-# internal RAM first; larger ones go to PSRAM.
-CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+# small allocations (<= 1 KB) try internal RAM first; larger ones go to
+# PSRAM. That includes MicroLink's buffers for full-size packets (1.4 KB), of
+# which up to 64 can be queued under heavy traffic.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_PARTITION_TABLE_OFFSET=0x8000
