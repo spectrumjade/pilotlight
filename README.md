@@ -11,23 +11,11 @@ that worked and then open a rescue WiFi.
 
 ## Hardware
 
-An **ESP32-S3 board with at least 8 MB flash and 8 MB PSRAM**, and a USB power supply. Module names
-ending in **R8**, such as N8R8 and N16R8, fit; so does the Seeed XIAO ESP32-S3. Boards with 2 MB PSRAM
-(R2) or none don't work, nor do those with octal flash (N32R8V). One firmware image serves all of them.
+Any ESP32-S3 board with at least 8 MB of flash and 8 MB of PSRAM is supported. Recommended:
 
-The status LED works if it is the XIAO's, or a NeoPixel on GPIO48 or GPIO38, where most boards have it.
-
-| NeoPixel | Meaning |
-|---|---|
-| green | connected (a short flash every 5 s) |
-| amber | connecting, give it a moment |
-| blue | waits for you: fast = join its setup WiFi, 3 blinks = log in to Tailscale |
-| red | problem: 1 blink = no WiFi, 2 = Tailscale can't be reached, 3 = login rejected, 4 = safe mode |
-| white | BOOT is held, or an update is running |
-
-A single-color LED blinks the same way.
-
-The serial console is on the board's USB port; if it has two ("USB" and "UART" or "COM"), on both.
+- **Seeed Studio XIAO ESP32-S3**
+- **ESP32-S3 development board** (DevKitC-1 or compatible), in a version with 8 MB of PSRAM, such as
+  N8R8 or N16R8
 
 ## Installing
 
@@ -113,6 +101,18 @@ time.
   sends that subnet's traffic there instead.
 - **Headscale:** set the control server and its Noise public key on the *Tailscale* page (the key
   is at `https://<server>/key?v=131`). A custom server is reached over HTTPS by default.
+
+## Status light
+
+| Color | Meaning |
+|---|---|
+| green | connected (a short flash every 5 s) |
+| amber | connecting, give it a moment |
+| blue | waits for you: fast = join its setup WiFi, 3 blinks = log in to Tailscale |
+| red | problem: 1 blink = no WiFi, 2 = Tailscale can't be reached, 3 = login rejected, 4 = safe mode |
+| white | BOOT is held, or an update is running |
+
+On boards with a single-color light, the blinking is the same.
 
 ## Web UI
 

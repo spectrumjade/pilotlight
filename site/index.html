@@ -23,10 +23,10 @@
 
   <section class="install" aria-labelledby="install">
     <h2 id="install">Plug in the board and install</h2>
-    <p>You need an <strong>ESP32-S3 board with 8 MB flash and 8 MB PSRAM</strong>, a USB cable that
-      carries data, and a desktop browser that can use USB serial ports, such as Chrome or Edge.</p>
-    <p class="hint">Boards whose module name ends in R8 fit, such as N8R8 and N16R8, and the Seeed XIAO
-      ESP32-S3. Boards with 2 MB PSRAM (R2) don't work. If the board has two USB ports, either will do.</p>
+    <p>You need an <strong>ESP32-S3 board with at least 8 MB of flash and 8 MB of PSRAM</strong>, a USB
+      cable that carries data, and Chrome or Edge on a computer.</p>
+    <p class="hint">Recommended: the Seeed Studio XIAO ESP32-S3, or an ESP32-S3 development board marked
+      N8R8 or N16R8.</p>
     <esp-web-install-button manifest="firmware/{{version}}/manifest.json">
       <button slot="activate">Install version {{version}}</button>
       <p slot="unsupported" class="note">This browser can't use USB serial ports. Open this page in
