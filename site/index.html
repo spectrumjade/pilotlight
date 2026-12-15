@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Install Pilot Light</title>
+<meta name="description" content="Put Pilot Light on a Seeed XIAO ESP32-S3 from your browser: a small, always-on Tailscale subnet router and exit node.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script type="module" src="esp-web-tools/install-button.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <img src="favicon.svg" alt="" width="60" height="81">
+    <div>
+      <h1>Install Pilot Light</h1>
+      <p>Turns a small ESP32-S3 board into an always-on Tailscale subnet router and exit node, for
+        reaching a network you aren't at. <a href="{{repo}}#readme">What it does</a></p>
+    </div>
+  </header>
+
+  <section class="install" aria-labelledby="install">
+    <h2 id="install">Plug in the board and install</h2>
+    <p>You need a <strong>Seeed XIAO ESP32-S3</strong>, a USB-C cable that carries data, and a
+      desktop browser that can use USB serial ports, such as Chrome or Edge.</p>
+    <esp-web-install-button manifest="firmware/{{version}}/manifest.json">
+      <button slot="activate">Install version {{version}}</button>
+      <p slot="unsupported" class="note">This browser can't use USB serial ports. Open this page in
+        Chrome or Edge on a computer.</p>
+      <p slot="not-allowed" class="note">Browsers only allow installing from an HTTPS page.</p>
+    </esp-web-install-button>
+    <noscript><p class="note">Installing from the browser needs JavaScript.</p></noscript>
+    <p class="hint">If the board isn't in the list or the install can't start: unplug it, hold its BOOT
+      button while plugging it in, and try again.</p>
+  </section>
+
+  <section aria-labelledby="erase">
+    <h2 id="erase">Keep or erase what's on the board</h2>
+    <dl>
+      <dt>The board already runs Pilot Light</dt>
+      <dd>Leave <em>Erase device</em> unticked. WiFi, Tailscale and all other settings are kept, and
+        the board stays the same machine in your tailnet. If the board is recognized you get
+        <em>Update</em> instead, which never erases.</dd>
+      <dt>The board is new, or ran something else</dt>
+      <dd>Tick <em>Erase device</em>, so that nothing the old firmware left behind gets in the way.</dd>
+      <dt>You're giving the board away</dt>
+      <dd>Tick <em>Erase device</em>. It holds your WiFi password and Tailscale keys.</dd>
+    </dl>
+  </section>
+
+  <section aria-labelledby="setup">
+    <h2 id="setup">Set it up</h2>
+    <ol>
+      <li>After installing, the same dialog offers to connect the board to WiFi. Do that, then choose
+        <em>Visit device</em>.</li>
+      <li>Log in with the admin password. The board prints it once, on its first start: look under
+        <em>Logs &amp; Console</em> in the dialog. If you missed it, type <code>password reset</code>
+        there for a new one.</li>
+      <li>Press <em>Log in to Tailscale</em> on the Status page, then choose what to share on the
+        Routing page and approve it in the Tailscale admin console.</li>
+    </ol>
+    <p>No WiFi step in the dialog? Join the board's own WiFi, <code>PilotLight-XXXX</code>, whose
+      password is in the same log, and open <code>http://192.168.4.1/</code>.</p>
+  </section>
+
+  <section aria-labelledby="update">
+    <h2 id="update">Updating without USB</h2>
+    <p>A board that's already running can be updated from its own web page: download
+      <code>pilotlight-{{version}}.bin</code> from the
+      <a href="{{repo}}/releases/tag/v{{version}}">release</a> and install it under <em>Firmware</em>.
+      If the new version can't reconnect to Tailscale, the board goes back to the old one by itself.
+      An install over USB doesn't have that safety net.</p>
+  </section>
+
+  <footer>
+    <a href="{{repo}}">Source and documentation</a>
+    <a href="{{repo}}/releases">All releases</a>
+    <a href="firmware/{{version}}/THIRD_PARTY_LICENSES.txt">Third-party licenses</a>
+    <p>Not affiliated with Tailscale Inc. Installing uses
+      <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>.</p>
+  </footer>
+</main>
+</body>
+</html>

@@ -235,7 +235,7 @@ function headline(ts, up) {
   }
 }
 
-// "192.168.7.0/24,0.0.0.0/0" -> "subnet 192.168.7.0/24, exit node"
+// "192.168.1.0/24,0.0.0.0/0" -> "subnet 192.168.1.0/24, exit node"
 function describeRoutes(s) {
   const parts = (s || '').split(',').filter(Boolean);
   const subnets = parts.filter((r) => r !== '0.0.0.0/0' && r !== '::/0');

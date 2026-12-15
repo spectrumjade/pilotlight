@@ -17,6 +17,9 @@ idf.py -p <port> flash monitor
 # Exactly as CI (Docker, espressif/idf:v5.5.6); afterwards: rm -rf build sdkconfig
 tools/ci_build.sh
 
+# Release tools' tests; version of this checkout
+python3 -m unittest discover -s test/tools; tools/version.py
+
 # Install over the network (admin password in PL_PW, never on the command line)
 tools/pl_ota_push.py --image build/pilotlight.bin <host>
 ```
@@ -33,6 +36,8 @@ after changing the defaults. `managed_components/` is fetched from `dependencies
   rescue AP, forwarding guard, mDNS), `pl_ts` (MicroLink), `pl_web` (HTTP/API/UI), `pl_ota`,
   `pl_recovery`, `pl_diag`, `pl_board`. `main/` wires them up and holds the console.
 - `ui/` — Preact + htm, no build step; `tools/pack_ui.py` gzips it into the firmware.
+- `site/` — the browser install page; `tools/package_release.py` and `tools/build_site.py` make the
+  release files and the page (docs/RELEASING.md).
 - `third_party/microlink` — submodule on the fork's `pilotlight` branch (docs/MICROLINK.md).
 
 ## Rules
@@ -67,6 +72,8 @@ after changing the defaults. `managed_components/` is fetched from `dependencies
 - **MicroLink changes** are separate, upstreamable commits on the fork's `pilotlight` branch,
   pushed there, then the submodule pointer is bumped here; update docs/MICROLINK.md. Its files use
   **CRLF** line endings: preserve them (rewriting a file with LF turns the diff into every line).
+- **Flashing must keep settings:** never publish a merged image, never move `nvs`, and keep
+  `new_install_prompt_erase` in the install manifest (docs/RELEASING.md).
 - **Restarts:** use `pl_recovery_restart()` for deliberate ones (not counted as failed starts);
   a bare `esp_restart()` counts as a failed start and feeds the recovery ladder.
 
@@ -77,6 +84,7 @@ Keep them describing the current state, with no development history:
 - docs/HARDWARE_TEST_CHECKLIST.md — what only a real board can verify; add unchecked items for
   new hardware-facing behaviour and tick what was verified (say what wasn't).
 - docs/BACKLOG.md — enhancements not built yet.
+- docs/RELEASING.md — versions (git tags), releases, install page.
 - README.md — the user guide.
 
 ## Workflow

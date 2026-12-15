@@ -14,6 +14,17 @@ that worked and then open a rescue WiFi.
 A **Seeed XIAO ESP32-S3** (8 MB flash, 8 MB PSRAM) and a USB-C power supply. The board's USB port
 is also its serial console.
 
+## Installing
+
+Open the [install page](https://spectrumjade.github.io/pilotlight/) in Chrome or Edge on a computer,
+plug in the board and follow the steps. On a board that already runs Pilot Light, leave
+*Erase device* unticked to keep its settings.
+
+Or download the `-usb.zip` of a [release](https://github.com/spectrumjade/pilotlight/releases),
+unpack it, and in that folder run `esptool --chip esp32s3 write_flash @flash_args` (this keeps the
+settings too; run `esptool --chip esp32s3 erase_flash` first to erase them). Then go on with
+[First setup](#first-setup).
+
 ## Building and flashing
 
 Requirements: ESP-IDF **v5.5.6**.
@@ -133,11 +144,13 @@ heartbeat and connecting blink can be turned off (*Settings › Device*).
 
 ## Firmware updates
 
-Build, then install `build/pilotlight.bin` from the *Firmware* page, or from a terminal:
+Download `pilotlight-<version>.bin` from the
+[releases](https://github.com/spectrumjade/pilotlight/releases) (or build `build/pilotlight.bin`) and
+install it from the *Firmware* page, or from a terminal:
 
 ```sh
 read -rs PL_PW; export PL_PW        # the admin password, typed silently
-tools/pl_ota_push.py --image build/pilotlight.bin pilotlight-a03ba8 100.101.102.103
+tools/pl_ota_push.py --image pilotlight-1.2.0.bin pilotlight-a03ba8 100.101.102.103
 ```
 
 The device writes the image to its other slot and restarts into it. The new firmware is on
@@ -159,6 +172,7 @@ cmake --build build-host && ctest --test-dir build-host --output-on-failure
 CI runs these tests and the firmware build on every push.
 
 - [docs/DESIGN.md](docs/DESIGN.md): architecture, settings, API, recovery
+- [docs/RELEASING.md](docs/RELEASING.md): versions, releases and the install page
 - [docs/MICROLINK.md](docs/MICROLINK.md): the MicroLink fork and how to update it
 - [docs/HARDWARE_TEST_CHECKLIST.md](docs/HARDWARE_TEST_CHECKLIST.md): what needs a real board
 - [docs/BACKLOG.md](docs/BACKLOG.md): enhancements not built yet

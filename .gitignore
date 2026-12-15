@@ -5,6 +5,10 @@ sdkconfig
 sdkconfig.old
 managed_components/
 
+# Release files and install page (tools/package_release.py, tools/build_site.py)
+dist/
+_site/
+
 # Host tests
 build-host/
 

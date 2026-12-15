@@ -1,0 +1,52 @@
+/* Install page. Same colours as the device's own web UI (ui/app.css). */
+:root {
+  --bg: #e9edf1; --panel: #ffffff; --ink: #18202b; --muted: #5a6573; --line: #d3d9e0;
+  --flame: #1d5bf0; --on-flame: #ffffff; --warn-bg: #fdf3df; --r: 6px;
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141922; --panel: #1c2230; --ink: #e3e8ef; --muted: #98a3b3; --line: #2e3646;
+    --flame: #5b8cff; --on-flame: #0d1430; --warn-bg: #3a2e17;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 44rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; }
+a { color: var(--flame); }
+:focus-visible { outline: 3px solid var(--flame); outline-offset: 3px; }
+header { display: flex; gap: 1.5rem; align-items: center; margin-bottom: 2rem; }
+header img { flex: none; }
+header p { margin: .5rem 0 0; color: var(--muted); }
+h1 { margin: 0; font-size: 2.1rem; line-height: 1.15; font-weight: 650; letter-spacing: -.015em; }
+h2 { margin: 0 0 .5rem; font-size: 1.25rem; line-height: 1.3; font-weight: 620; }
+section { margin-top: 2.5rem; }
+section p { margin: .5rem 0; }
+.install { margin-top: 0; padding: 1.5rem; background: var(--panel); border-radius: 10px; }
+esp-web-install-button { display: block; margin: 1.25rem 0; }
+button {
+  font: inherit; font-weight: 600; color: var(--on-flame); background: var(--flame);
+  border: 0; border-radius: var(--r); padding: .75rem 1.4rem; cursor: pointer;
+}
+button:hover { filter: brightness(1.08); }
+.hint { color: var(--muted); font-size: .93rem; }
+.note { background: var(--warn-bg); border-radius: var(--r); padding: .7rem .9rem; }
+dl { margin: 0; }
+dt { font-weight: 600; margin-top: 1rem; }
+dd { margin: .15rem 0 0; }
+ol { margin: 0; padding-left: 1.4rem; }
+li { margin: .5rem 0; padding-left: .25rem; }
+code { font: .92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+footer { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--line); font-size: .93rem; }
+footer > a { margin-right: 1.25rem; }
+footer p { color: var(--muted); }
+@media (max-width: 480px) {
+  main { padding-top: 1.5rem; }
+  header { align-items: flex-start; gap: 1rem; }
+  header img { width: 40px; height: 54px; }
+  h1 { font-size: 1.7rem; }
+  .install { padding: 1.1rem; }
+  footer > a { display: block; margin: .3rem 0; }
+}

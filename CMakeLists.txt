@@ -24,6 +24,16 @@ if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.local")
     list(APPEND SDKCONFIG_DEFAULTS "sdkconfig.local")
 endif()
 
+# The version comes from the git tags (docs/RELEASING.md). It is read when CMake
+# configures, so configure again after a commit or a checkout.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/tools/version.py"
+                OUTPUT_VARIABLE PROJECT_VER OUTPUT_STRIP_TRAILING_WHITESPACE
+                COMMAND_ERROR_IS_FATAL ANY)
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/.git/logs/HEAD")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/.git/logs/HEAD")
+endif()
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(pilotlight)
 

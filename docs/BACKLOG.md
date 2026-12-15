@@ -2,9 +2,9 @@
 
 Enhancements that aren't built yet. Newest notes at the end of each item.
 
-- **Browser install page.** An ESP Web Tools manifest (`web/install/`) served from GitHub Pages,
-  so a board can be flashed and given WiFi (Improv, already supported) from a browser without
-  ESP-IDF. Needs a release workflow that publishes the binaries.
+- **Update check / self-update** from GitHub releases: show that a newer version exists, later install
+  it. Versions already sort correctly for this (docs/RELEASING.md). To settle first: signed images,
+  and not updating every board at once.
 - **Latency-based home DERP region** in MicroLink, as the full client does. Today the region
   setting is only a fallback for when the control server assigns none.
 - **Ethernet uplink** (`pl_uplink_eth.c`: internal EMAC or W5500 via `esp_eth`, ifkey `ETH_DEF`,
