@@ -62,7 +62,8 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [ ] Exit-node DNS: names local to the LAN resolve too.
 - [x] Internal memory under load: speed tests from a phone on the same WiFi (direct connection, exit node, 2-3 Mbit/s) leave at least 50 KB free, with no restart or Tailscale drop (b317d0b).
 - [ ] Exit-node DNS under load: many parallel lookups from a tailnet peer all answered, no restart; bad requests refused; port 8053 closed on the LAN address.
-- [ ] Subnet route with no other router advertising the same subnet, exit node off.
+- [x] Subnet route: a phone on cellular (relayed), not using an exit node, reaches a LAN host through an advertised `/32`, and split DNS to that address works; the other router for the subnet was offline (b317d0b).
+- [ ] Subnet route for a whole subnet (`/24`), and a `/32` taking priority over another online router's wider route.
 - [x] `ctrl_transport = tls` against Tailscale: certificate verified, connected; costs ~30 KB internal RAM while up.
 - [x] Status shows the MagicDNS name and the relay region by name; `/api/derp-regions` lists the regions with names.
 - [x] Relay region chosen by name on the Tailscale page (Los Angeles) saves and takes effect.

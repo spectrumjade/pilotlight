@@ -60,7 +60,8 @@ admin password at any time.
   itself.
 - **Routes:** set them on the *Routing* page, then approve each subnet route and the exit node in
   the Tailscale admin console (Machines → the device → Edit route settings), or let
-  `autoApprovers` do it.
+  `autoApprovers` do it. The client must accept subnet routes too: if an approved subnet isn't
+  reachable, look for the subnet routing option in its Tailscale app's settings.
 - **Access policy:** MicroLink enforces your tailnet policy, so with a custom policy the admins
   need access to port 80 on the device for the web UI. An example with a `tag:pilotlight` tag:
 
