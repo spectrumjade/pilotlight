@@ -57,6 +57,10 @@ after changing the defaults. `managed_components/` is fetched from `dependencies
   subscribed and reset it each pass. Don't block those loops for long; slice long waits (see
   `wait_bits()` in `pl_uplink_wifi.c`). Only call `esp_task_wdt_reset()` from subscribed tasks
   (otherwise IDF logs an error).
+- **Don't read the OTA state or map flash from several tasks.** `esp_ota_get_state_partition()`
+  and its relatives map the otadata partition on every call, and IDF's mappings aren't reference
+  counted: two tasks doing it at once can panic with a cache error. Use `pl_ota_pending()`, which
+  is a flag read once at boot.
 - **Internal RAM is the scarce resource** (~90 KB free at runtime; 8 MB PSRAM is mostly idle).
   Put buffers over a few KB in PSRAM; check stack headroom with the console `status` command
   after changes that add work to a task.

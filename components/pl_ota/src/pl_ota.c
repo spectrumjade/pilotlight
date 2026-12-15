@@ -74,6 +74,7 @@ static volatile int s_confirm_left = -1;
 static char s_waiting[64];
 static last_rec_t s_last;
 static bool s_rolled_back;
+static volatile bool s_pending;       /* the running image is PENDING_VERIFY; see read_pending() */
 
 /* ---- NVS records ---- */
 
@@ -105,7 +106,12 @@ static void record_last(uint8_t result, const char *version) {
 
 /* ---- boot ---- */
 
-static bool running_pending(void) {
+/* Only for pl_ota_init(), before there are other tasks. IDF maps the otadata
+ * partition for every read, and mappings aren't reference counted: a second
+ * task reading it meanwhile shares the first one's mapping, which disappears
+ * under it when the first one unmaps (cache error panic). Everything else
+ * uses s_pending. */
+static bool read_pending(void) {
     esp_ota_img_states_t st;
     const esp_partition_t *run = esp_ota_get_running_partition();
     return run && esp_ota_get_state_partition(run, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY;
@@ -113,6 +119,7 @@ static bool running_pending(void) {
 
 void pl_ota_init(void) {
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
+    s_pending = read_pending();
     nvs_get(KEY_LAST, &s_last, sizeof(s_last));
     s_last.version[sizeof(s_last.version) - 1] = '\0';
 
@@ -121,7 +128,7 @@ void pl_ota_init(void) {
     pend.version[sizeof(pend.version) - 1] = '\0';
     const esp_app_desc_t *me = esp_app_get_description();
     if (memcmp(pend.sha, me->app_elf_sha256, 32) == 0) {
-        if (!running_pending()) record_last(1, pend.version);    /* confirmed before a crash */
+        if (!s_pending) record_last(1, pend.version);    /* confirmed before a crash */
         else ESP_LOGI(TAG, "New firmware %s: waiting to confirm it", pend.version);
         return;
     }
@@ -188,6 +195,7 @@ static void confirm_task(void *arg) {
                 record_last(1, me->version);
                 s_confirm_left = -1;
                 set_waiting("");
+                s_pending = false;      /* last: uploads are allowed from here on */
                 free(ts);
                 vTaskDelete(NULL);
                 return;
@@ -206,7 +214,7 @@ static void confirm_task(void *arg) {
 }
 
 esp_err_t pl_ota_confirm_start(void) {
-    if (!running_pending()) return ESP_OK;
+    if (!s_pending) return ESP_OK;
     s_confirm_left = 0;
     return xTaskCreate(confirm_task, "pl_ota_ok", 4096, NULL, 4, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
@@ -215,7 +223,7 @@ esp_err_t pl_ota_confirm_start(void) {
 
 bool pl_ota_busy(void) { return s_busy; }
 
-bool pl_ota_pending(void) { return running_pending(); }
+bool pl_ota_pending(void) { return s_pending; }
 
 bool pl_ota_rolled_back_this_boot(void) { return s_rolled_back; }
 
@@ -226,7 +234,7 @@ void pl_ota_get_info(pl_ota_info_t *out) {
     snprintf(out->running_slot, sizeof(out->running_slot), "%s", run ? run->label : "?");
     snprintf(out->version, sizeof(out->version), "%s", me->version);
     pl_appimg_sha_hex(me->app_elf_sha256, 8, out->elf_sha);
-    out->pending_verify = running_pending();
+    out->pending_verify = s_pending;
     out->confirm_left_s = out->pending_verify ? s_confirm_left : -1;
     const esp_partition_t *next = esp_ota_get_next_update_partition(NULL);
     if (next) {
@@ -253,7 +261,7 @@ void pl_ota_get_info(pl_ota_info_t *out) {
 esp_err_t pl_ota_upload_begin(size_t total, bool force, pl_ota_upload_t **out, char *err, size_t err_len) {
     *out = NULL;
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
-    if (running_pending()) {
+    if (s_pending) {
         /* the other slot is what we'd fall back to: keep it */
         snprintf(err, err_len, "the running firmware is still being confirmed; try again once it is");
         return ESP_ERR_INVALID_STATE;

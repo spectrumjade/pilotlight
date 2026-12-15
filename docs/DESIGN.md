@@ -418,6 +418,10 @@ task marks it valid only when, at the same moment:
 2. a loopback `GET /api/health` returns 200 (lwIP, the HTTP server and our handlers work);
 3. free internal heap is above 40 KB.
 
+The probation state is read from flash once, in `pl_ota_init()`, and kept in RAM
+(`pl_ota_pending()`): ESP-IDF maps the otadata partition for each read without reference counting,
+so reads from two tasks at once can panic.
+
 If `ota.confirm_timeout_s` passes first, it logs what it was waiting for and restarts. **Any
 restart during probation (a crash, the watchdog, a power cut) makes the bootloader boot the
 previous firmware.** On that boot, `pl_ota_init()` finds `ota_pend` naming the now-invalid image,
