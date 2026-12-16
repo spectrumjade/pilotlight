@@ -894,6 +894,71 @@ function TcpPage() {
       : html`<p class="err">${res.addr ? `${res.addr}: ` : ''}${res.error}${res.ms ? ` (after ${res.ms} ms)` : ''}</p>`)}`;
 }
 
+// Names for common mDNS service types; others show as announced.
+const SERVICES = {
+  '_http._tcp': 'Web page', '_https._tcp': 'Web page (HTTPS)', '_ssh._tcp': 'SSH', '_sftp-ssh._tcp': 'SFTP',
+  '_smb._tcp': 'File sharing (SMB)', '_afpovertcp._tcp': 'File sharing (AFP)', '_nfs._tcp': 'File sharing (NFS)',
+  '_adisk._tcp': 'Time Machine', '_webdav._tcp': 'WebDAV', '_ftp._tcp': 'FTP', '_rfb._tcp': 'Screen sharing (VNC)',
+  '_rdp._tcp': 'Remote desktop', '_ipp._tcp': 'Printer (IPP)', '_ipps._tcp': 'Printer (IPPS)',
+  '_printer._tcp': 'Printer (LPD)', '_pdl-datastream._tcp': 'Printer (raw)', '_uscan._tcp': 'Scanner',
+  '_uscans._tcp': 'Scanner (secure)', '_scanner._tcp': 'Scanner', '_airplay._tcp': 'AirPlay', '_raop._tcp': 'AirPlay audio',
+  '_googlecast._tcp': 'Google Cast', '_spotify-connect._tcp': 'Spotify Connect', '_sonos._tcp': 'Sonos',
+  '_hap._tcp': 'HomeKit', '_hap._udp': 'HomeKit', '_homekit._tcp': 'HomeKit hub', '_matter._tcp': 'Matter',
+  '_matterc._udp': 'Matter (ready to pair)', '_meshcop._udp': 'Thread border router', '_home-assistant._tcp': 'Home Assistant',
+  '_esphomelib._tcp': 'ESPHome', '_mqtt._tcp': 'MQTT', '_shelly._tcp': 'Shelly', '_hue._tcp': 'Philips Hue',
+  '_companion-link._tcp': 'Apple device link', '_workstation._tcp': 'Computer', '_device-info._tcp': 'Device info',
+};
+
+function Service({ device, service }) {
+  const label = SERVICES[service.type] || service.type;
+  const scheme = { '_http._tcp': 'http', '_https._tcp': 'https' }[service.type];
+  const standard = { http: 80, https: 443 }[scheme] === service.port;
+  // By address: .local names don't resolve over the tailnet.
+  const text = scheme && !standard ? `${label}, port ${service.port}` : label;
+  return scheme && device.ipv4 && service.port
+    ? html`<a href=${`${scheme}://${device.ipv4}:${service.port}/`} target="_blank" rel="noopener noreferrer">${text}</a>`
+    : html`<span title=${`${service.type}${service.port ? `, port ${service.port}` : ''}`}>${text}</span>`;
+}
+
+// What a device calls itself, where that says more than its host name.
+function deviceNames(d) {
+  const names = d.services.map((s) => s.name.replace(/^[0-9A-F]{12}@/i, '')).filter((n) => n && n.toLowerCase() !== d.name.toLowerCase());
+  return [...new Set(names)].slice(0, 2).join(', ');
+}
+
+function NetworkPage() {
+  const [res, setRes] = useState(null);
+  const [error, setError] = useState(null);
+  const running = !!(res && res.running);
+  const load = async (method, body) => {
+    try { setRes(await api(method, '/api/diag/network', body)); setError(null); } catch (e) { setError(e.message); }
+  };
+  useEffect(() => { load('GET'); }, []);
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => load('GET'), 1000);
+    return () => clearInterval(t);
+  }, [running]);
+  const devices = res ? res.devices : [];
+  return html`<h1>Network</h1>
+    <p class="lede">Devices that announce themselves (mDNS, also called Bonjour) on the network this device is connected to.
+      Many don't, so this isn't a full list, and a scan can miss some: try again if one is missing.</p>
+    <div class="row" style="margin-bottom:1rem">
+      <button type="button" class="primary" disabled=${running || !res} onClick=${() => load('POST', {})}>${running ? 'Scanning…' : 'Scan'}</button>
+      <span class="muted">${running ? (res.total ? `${res.done} of ${res.total} kinds of service checked` : 'Asking what is there')
+        : res && res.age_s != null ? `${devices.length} ${devices.length === 1 ? 'device' : 'devices'}, ${duration(res.age_s)} ago` : 'Takes about 10 seconds.'}</span>
+    </div>
+    ${error && html`<p class="note warn">${error}</p>`}
+    ${res && res.truncated && html`<p class="note warn">There is more than fits in this list.</p>`}
+    ${devices.length > 0 && html`<div class="panel"><table class="devices">
+      <thead><tr><th>Device</th><th>Address</th><th>Services</th></tr></thead>
+      <tbody>${devices.map((d) => html`<tr key=${d.name}>
+        <td class="wrap">${d.name}${deviceNames(d) && html`<div class="muted">${deviceNames(d)}</div>`}</td>
+        <td class="wrap">${d.ipv4 || d.ipv6 || '–'}</td>
+        <td class="wrap">${d.services.map((s) => html`<div><${Service} device=${d} service=${s}/></div>`)}</td>
+      </tr>`)}</tbody></table></div>`}`;
+}
+
 // A log line with the time in place of the milliseconds since start, e.g.
 // "2026-12-15 12:34:56 I pl_ts: …". As logged while the clock isn't set.
 function logText([, text, upMs], bootMs, format) {
@@ -1105,7 +1170,7 @@ const NAV = [
   ['settings/routing', 'Routing', true], ['settings/web', 'Web access', true], ['settings/recovery', 'Recovery', true],
   ['settings/password', 'Password', true], ['settings/backup', 'Backup', true],
   'Diagnostics',
-  ['diag/ping', 'Ping', true], ['diag/tcp', 'TCP test', true], ['diag/logs', 'Logs', true], ['diag/coredump', 'Crash report', true],
+  ['diag/network', 'Network', true], ['diag/ping', 'Ping', true], ['diag/tcp', 'TCP test', true], ['diag/logs', 'Logs', true], ['diag/coredump', 'Crash report', true],
   null,
   ['firmware', 'Firmware'], ['system', 'System'],
 ];
@@ -1253,6 +1318,7 @@ function App() {
     'settings/recovery': () => html`<${RecoveryPage} status=${status}/>`,
     'settings/password': () => html`<${PasswordPage}/>`,
     'settings/backup': () => html`<${BackupPage} status=${status}/>`,
+    'diag/network': () => html`<${NetworkPage}/>`,
     'diag/ping': () => html`<${PingPage}/>`,
     'diag/tcp': () => html`<${TcpPage}/>`,
     'diag/logs': () => html`<${LogsPage}/>`,

@@ -21,6 +21,7 @@
 #include "esp_err.h"
 #include "esp_event.h"
 #include "esp_netif.h"
+#include "pl_netbrowse.h"
 #include "pl_settings_schema.h"
 
 #ifdef __cplusplus
@@ -118,6 +119,23 @@ void pl_uplink_wifi_set_hostname(const char *hostname);
  * pl_mdns_update() follows hostname / web access changes. */
 esp_err_t pl_mdns_start(const char *hostname, bool advertise_web);
 esp_err_t pl_mdns_update(const char *hostname, bool advertise_web);
+
+/* Network browser (pl_mdns_scan.c): find the devices that announce services
+ * over mDNS. Takes about 10 s in the background. Starting while one runs
+ * leaves it running; ESP_ERR_INVALID_STATE without an uplink. */
+esp_err_t pl_mdns_scan_start(void);
+
+typedef struct {
+    bool running;
+    bool finished;             /* results are complete */
+    int done, total;           /* service types asked for; total 0 = not known yet */
+    uint32_t age_s;            /* since it finished */
+} pl_mdns_scan_info_t;
+
+/* Calls cb with the latest results (so far, while running; NULL before the
+ * first scan), locked: copy, don't block. */
+typedef void (*pl_mdns_scan_cb_t)(void *ctx, const pl_mdns_scan_info_t *info, const pl_netbrowse_t *nb);
+void pl_mdns_scan_read(pl_mdns_scan_cb_t cb, void *ctx);
 
 #ifdef __cplusplus
 }

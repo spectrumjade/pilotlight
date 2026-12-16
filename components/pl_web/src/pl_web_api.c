@@ -712,6 +712,65 @@ static esp_err_t h_tcp(httpd_req_t *req) {
     return pl_web_send_json(req, err == ESP_ERR_INVALID_ARG ? "422 Unprocessable Entity" : "200 OK", doc);
 }
 
+static void scan_json(void *ctx, const pl_mdns_scan_info_t *info, const pl_netbrowse_t *nb) {
+    cJSON *doc = ctx;
+    cJSON_AddBoolToObject(doc, "running", info->running);
+    cJSON_AddNumberToObject(doc, "done", info->done);
+    cJSON_AddNumberToObject(doc, "total", info->total);
+    if (info->finished) cJSON_AddNumberToObject(doc, "age_s", info->age_s);
+    else cJSON_AddNullToObject(doc, "age_s");
+    cJSON_AddBoolToObject(doc, "truncated", nb && nb->truncated);
+    cJSON *arr = cJSON_AddArrayToObject(doc, "devices");
+    for (int i = 0; arr && nb && i < nb->count; i++) {
+        const pl_nb_host_t *h = &nb->hosts[i];
+        cJSON *o = cJSON_CreateObject();
+        if (!o) return;
+        cJSON_AddItemToArray(arr, o);
+        cJSON_AddStringToObject(o, "name", h->name);
+        add_ipv4(o, "ipv4", h->ipv4);
+        char ip6[40];
+        if (h->has_ipv6) {
+            ipv6_str(h->ipv6, ip6);
+            cJSON_AddStringToObject(o, "ipv6", ip6);
+        } else {
+            cJSON_AddNullToObject(o, "ipv6");
+        }
+        cJSON *svcs = cJSON_AddArrayToObject(o, "services");
+        for (int k = 0; svcs && k < h->service_count; k++) {
+            cJSON *s = cJSON_CreateObject();
+            if (!s) return;
+            cJSON_AddItemToArray(svcs, s);
+            cJSON_AddStringToObject(s, "type", h->services[k].type);
+            cJSON_AddStringToObject(s, "name", h->services[k].name);
+            cJSON_AddNumberToObject(s, "port", h->services[k].port);
+        }
+    }
+}
+
+static esp_err_t send_scan(httpd_req_t *req) {
+    cJSON *doc = cJSON_CreateObject();
+    if (doc) pl_mdns_scan_read(scan_json, doc);
+    return pl_web_send_json(req, "200 OK", doc);
+}
+
+static esp_err_t h_network_get(httpd_req_t *req) {
+    pl_web_req_t r;
+    if (pl_web_begin(req, PL_EP_AUTH, PL_BODY_NONE, &r) != ESP_OK) return ESP_OK;
+    return send_scan(req);
+}
+
+static esp_err_t h_network_scan(httpd_req_t *req) {
+    pl_web_req_t r;
+    if (pl_web_begin(req, PL_EP_AUTH, PL_BODY_JSON, &r) != ESP_OK) return ESP_OK;
+    cJSON *body = pl_web_read_json(req, 256);
+    if (!body) return ESP_OK;
+    cJSON_Delete(body);
+    esp_err_t err = pl_mdns_scan_start();
+    if (err == ESP_ERR_INVALID_STATE) return pl_web_send_error(req, "409 Conflict", "the device isn't connected to a network");
+    if (err != ESP_OK) return pl_web_send_error(req, "500 Internal Server Error", "out of memory");
+    return send_scan(req);
+}
+
 typedef struct {
     cJSON *arr;
     uint32_t last;
@@ -925,6 +984,8 @@ esp_err_t pl_web_api_register(httpd_handle_t h) {
         { .uri = "/api/derp-regions", .method = HTTP_GET, .handler = h_derp_regions },
         { .uri = "/api/diag/ping", .method = HTTP_POST, .handler = h_ping },
         { .uri = "/api/diag/tcp", .method = HTTP_POST, .handler = h_tcp },
+        { .uri = "/api/diag/network", .method = HTTP_GET, .handler = h_network_get },
+        { .uri = "/api/diag/network", .method = HTTP_POST, .handler = h_network_scan },
         { .uri = "/api/logs", .method = HTTP_GET, .handler = h_logs },
         { .uri = "/api/coredump/info", .method = HTTP_GET, .handler = h_coredump_info },
         { .uri = "/api/coredump", .method = HTTP_GET, .handler = h_coredump_get },

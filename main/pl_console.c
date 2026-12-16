@@ -156,7 +156,7 @@ static void cmd_status(void) {
         printf("Clock: not set\n");
     }
     static const char *tasks[] = { "main", "pl_ts", "pl_wifi", "console", "sys_evt", "tiT", "httpd", "pl_recovery",
-                                   "pl_dns", "mdns", "pl_exitdns" };
+                                   "pl_dns", "mdns", "pl_mdns_scan", "pl_exitdns" };
     printf("Stack headroom (bytes):");
     for (size_t i = 0; i < sizeof(tasks) / sizeof(tasks[0]); i++) {
         TaskHandle_t t = xTaskGetHandle(tasks[i]);

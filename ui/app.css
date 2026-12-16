@@ -82,6 +82,7 @@ td { white-space: nowrap; }
 td.wrap { white-space: normal; overflow-wrap: anywhere; }
 th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--line); }
 th { font-weight: 600; color: var(--muted); }
+table.devices td { vertical-align: top; }
 .dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; background: var(--line); margin-right: .4rem; }
 .dot.on { background: var(--flame); }
 .muted { color: var(--muted); }
@@ -155,5 +156,10 @@ a.button.primary { background: var(--flame); border-color: var(--flame); color: 
 /* Last, so it wins over the field styles above: iOS Safari zooms in on a focused
    field smaller than 16 px and stays zoomed. */
 @media (max-width: 760px) {
+  /* network browser: one block per device */
+  table.devices thead { display: none; }
+  table.devices tr, table.devices td { display: block; }
+  table.devices tr { padding: .5rem 0; border-bottom: 1px solid var(--line); }
+  table.devices td { padding: .1rem 0; border: 0; }
   input[type=text], input[type=password], input[type=number], select, textarea { font-size: 16px; }
 }

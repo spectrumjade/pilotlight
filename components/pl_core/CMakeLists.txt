@@ -19,6 +19,7 @@ idf_component_register(
          "src/pl_improv.c"
          "src/pl_doh.c"
          "src/pl_clock.c"
+         "src/pl_netbrowse.c"
     INCLUDE_DIRS "include"
     REQUIRES json microlink
 )

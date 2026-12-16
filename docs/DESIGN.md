@@ -34,10 +34,11 @@ components/
                           sessions, login rate limiter, password hashing helpers, log ring,
                           backoff, app-image header parser, boot decision + recovery ladder +
                           auto-revert, LED patterns + button holds, Improv framing,
-                          DNS-over-HTTP parsing, clock decisions
+                          DNS-over-HTTP parsing, clock decisions, network browser list
   pl_board/               board definitions, LED and button drivers
   pl_settings/            NVS store (cur / lkg / prev / pend / revfrom), change events
-  pl_uplink/              uplink manager, WiFi station + rescue AP, forwarding guard, mDNS
+  pl_uplink/              uplink manager, WiFi station + rescue AP, forwarding guard, mDNS,
+                          network browser
   pl_ts/                  MicroLink manager task
   pl_exitdns/             DNS for clients using the device as their exit node
   pl_web/                 HTTP server, auth/sessions, REST API, embedded UI
@@ -70,7 +71,8 @@ runs. Everything ESP-specific is a thin shell around `pl_core`.
 | `httpd` | `pl_web` | ESP-IDF HTTP server (one request at a time) |
 | `console` | `main` | serial console and Improv on USB Serial/JTAG |
 | `pl_dns` | `pl_recovery` | captive DNS, only while the rescue AP is on |
-| `mdns` | `espressif/mdns` | mDNS responder |
+| `mdns` | `espressif/mdns` | mDNS responder and queries |
+| `pl_mdns_scan` | `pl_uplink` | only while the network browser scans (stack in PSRAM) |
 | `pl_exitdns` | `pl_exitdns` | DNS for exit-node clients (idle unless an exit node) |
 | `pl_ota_ok` | `pl_ota` | only while new firmware is on probation |
 
@@ -256,6 +258,22 @@ offers its peers these addresses, and probes all of theirs, every 15 s while rel
 An address a peer's probe arrives from is tried as well. With a difficult NAT at both ends, no IPv6
 and no forwarded port, traffic stays relayed.
 
+### 4.9 Network browser
+
+Lists the devices that announce services over mDNS, one row per host (`pl_uplink/src/pl_mdns_scan.c`,
+the list itself in `pl_core/pl_netbrowse.c`). Only on request; nothing is browsed in the background.
+
+A scan takes about 10 s: which service types are there (`_services._dns-sd._udp`, plus a few common
+ones for devices that don't answer that), then each type, 6 at a time for 1.5 s, then single queries for
+hosts and addresses the answers left out (at most 16 of each). Results appear as they arrive and stay
+until the next scan or restart, in PSRAM: at most 96 hosts, 16 services each, 48 types; `truncated` says
+when something didn't fit.
+
+Only hosts on the uplink's own network segment show up, and multicast gets lost on WiFi, so a scan can
+miss some. Names are whatever a device sends: invalid UTF-8, control and text-direction characters
+become `?`. The UI links web pages by address, since `.local` names don't resolve over the tailnet. TXT
+records aren't read.
+
 ---
 
 ## 5. Settings
@@ -429,19 +447,20 @@ All JSON. Errors are `{"error": "..."}`, or `422 {"errors": [{path, message}]}` 
 | `GET /api/derp-regions` | `{regions: [{id, code, name, avoid}]}` from the current DERP map |
 | `POST /api/diag/ping` | `{host, count ≤ 10}` → per-reply RTT |
 | `POST /api/diag/tcp` | `{host, port, timeout_ms ≤ 10000}` → `{ok, ms, errno}` |
+| `POST /api/diag/network`, `GET /api/diag/network` | start a network scan (§4.9; a running one goes on; `409` without an uplink) / its state. Both answer `{running, done, total, age_s, truncated, devices: [{name, ipv4, ipv6, services: [{type, name, port}]}]}`; `done` of `total` service types, `age_s` null until finished |
 | `GET /api/logs?after=<seq>` | `{lines: [[seq, text, uptime_ms]…], next, more, boot_ms}`, ≤ 300 lines. `boot_ms` + `uptime_ms` is the time of a line; `boot_ms` is null until the clock is set. |
 | `GET /api/coredump/info`, `GET /api/coredump`, `DELETE /api/coredump` | summary / raw download / erase |
 | `GET /api/ota`, `POST /api/ota` | firmware info / upload (§7) |
 | `POST /api/reboot` | `{}` |
 | `POST /api/factory-reset` | `{"confirm": "factory-reset"}` |
 
-Diagnostics run in the server task and block it (ping ≤ 10 probes, TCP ≤ 10 s); acceptable for an
+Ping and the TCP test run in the server task and block it (ping ≤ 10 probes, TCP ≤ 10 s); acceptable for an
 admin page.
 
 ### 6.4 UI
 
 A single page with hash routing: **Status · Settings (Device, WiFi, Tailscale, Routing, Web
-access, Recovery, Password, Backup) · Diagnostics (Ping, TCP test, Logs, Crash report) ·
+access, Recovery, Password, Backup) · Diagnostics (Network, Ping, TCP test, Logs, Crash report) ·
 Firmware · System**. It polls `/api/status` every 2 s. A banner on every page shows a change on
 trial with its countdown (*Keep it* / *Undo now*), and a pointer to Status while Tailscale waits
 for a login; Status shows the login button and link. Web-access changes are confirmed by the UI

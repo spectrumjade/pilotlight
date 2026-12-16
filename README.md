@@ -50,6 +50,10 @@ Open the device's name or address in a browser, from the same network (`http://<
 your tailnet (`http://<name>/`). The Status page shows both. From there you can change every setting,
 install updates, back up the settings and look at the logs.
 
+**What else is on the network:** the *Network* page under Diagnostics lists devices that announce
+themselves, such as printers, speakers and file servers, with their addresses. Many devices don't, so it
+isn't a full list.
+
 **Time:** the device gets the time from the internet, for its logs and for checking certificates. If your
 network blocks public time servers, enter your own on the *Device* page.
 

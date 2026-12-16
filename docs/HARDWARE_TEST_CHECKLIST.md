@@ -123,6 +123,14 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [x] Restart from the UI.
 - [ ] Factory reset from the UI (erases the node key: remove and re-add the device in the admin console).
 
+## Network browser
+
+- [ ] A scan finds the devices a computer on the same network sees (macOS: `dns-sd -B _services._dns-sd._udp`), with addresses; takes about 10 s; progress shows; the rest of the UI answers meanwhile.
+- [ ] Web page links open over the tailnet with the LAN's subnet route approved.
+- [ ] Ten scans in a row: no restart, internal memory returns to what it was, `<hostname>.local` still answers.
+- [ ] Stack headroom of `pl_mdns_scan` and `mdns` with the console `status` command during a scan.
+- [ ] Without WiFi (over the rescue AP): says so instead of scanning.
+
 ## Firmware updates
 
 Tested with images built from this tree: a good one, and a bad one that can't reach the control
