@@ -30,6 +30,7 @@
 #include "pl_console.h"
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
@@ -47,6 +48,7 @@
 #include "pl_recovery.h"
 #include "pl_settings.h"
 #include "pl_text.h"
+#include "pl_time.h"
 #include "pl_ts.h"
 #include "pl_fwd_guard.h"
 #include "pl_uplink.h"
@@ -139,6 +141,20 @@ static void cmd_status(void) {
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
            (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
            (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+    pl_time_info_t t;
+    pl_time_get(&t);
+    if (t.set) {
+        char buf[24];
+        struct tm tm;
+        time_t now = (time_t)(t.now_ms / 1000);
+        gmtime_r(&now, &tm);
+        strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tm);
+        printf("Clock: %s UTC", buf);
+        if (t.synced) printf(", synced %lu s ago\n", (unsigned long)t.synced_ago_s);
+        else printf(", not synced since start\n");
+    } else {
+        printf("Clock: not set\n");
+    }
     static const char *tasks[] = { "main", "pl_ts", "pl_wifi", "console", "sys_evt", "tiT", "httpd", "pl_recovery",
                                    "pl_dns", "mdns", "pl_exitdns" };
     printf("Stack headroom (bytes):");

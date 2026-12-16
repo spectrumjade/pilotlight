@@ -95,6 +95,12 @@ function duration(s) {
   return `${s} s`;
 }
 
+// Local time, YYYY-MM-DD HH:MM:SS.
+function localTime(ms) {
+  const d = new Date(ms), p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
 const kb = (n) => `${Math.round(n / 1024)} KB`;
 const lines = (text) => text.split('\n').map((l) => l.trim()).filter(Boolean);
 
@@ -355,6 +361,7 @@ function Status({ status, error }) {
     <h2>Device</h2>
     <div class="panel"><dl class="facts">
       <dt>Running for</dt><dd>${duration(dev.uptime_s)} <span class="muted">(last start: ${dev.reset_reason})</span></dd>
+      <dt>Clock</dt><dd>${dev.time_ms ? localTime(dev.time_ms) : 'not set yet'} <span class="muted">(${dev.time_synced_ago_s == null ? 'no answer from a time server since start' : `synced ${duration(dev.time_synced_ago_s)} ago`})</span></dd>
       <dt>Firmware</dt><dd>${fw.version}</dd>
       <dt>Free memory</dt><dd>${kb(dev.heap_internal_free)} <span class="muted">(lowest since start: ${kb(dev.heap_internal_min)})</span></dd>
       <dt>You're connected via</dt><dd>${dev.connection === 'tailnet' ? 'the tailnet' : 'the local network'}</dd>
@@ -401,10 +408,11 @@ function TrialBanner({ rc }) {
 function DevicePage() {
   const s = useSettings();
   const [d, setD] = useState(null);
-  useEffect(() => { if (s.settings && !d) setD({ ...s.settings.device }); }, [s.settings]);
+  const [ntp, setNtp] = useState('');
+  useEffect(() => { if (s.settings && !d) { setD({ ...s.settings.device }); setNtp(s.settings.time.ntp_server); } }, [s.settings]);
   if (!d) return html`<h1>Device</h1><${Loading} error=${s.loadError}/>`;
   const set = (k) => (v) => setD({ ...d, [k]: v });
-  const submit = (e) => { e.preventDefault(); s.save({ device: d }); };
+  const submit = (e) => { e.preventDefault(); s.save({ device: d, time: { ntp_server: ntp.trim() } }); };
   return html`<h1>Device</h1>
     <form onSubmit=${submit}>
       <${Field} label="Hostname" error=${s.errors['device.hostname']}
@@ -417,6 +425,10 @@ function DevicePage() {
         <select value=${d.log_level} onChange=${(e) => set('log_level')(e.target.value)}>
           ${['error', 'warn', 'info', 'debug', 'verbose', 'none'].map((l) => html`<option value=${l}>${l}</option>`)}
         </select>
+      <//>
+      <${Field} label="Time server (NTP)" error=${s.errors['time.ntp_server']}
+        help="Optional. Leave empty to use public servers (Cloudflare, Google). Set one if your network blocks them.">
+        <input type="text" value=${ntp} onInput=${(e) => setNtp(e.target.value)} autocapitalize="off" spellcheck="false"/>
       <//>
       <${SaveBar} ...${s}/>
     </form>`;
@@ -882,7 +894,15 @@ function TcpPage() {
       : html`<p class="err">${res.addr ? `${res.addr}: ` : ''}${res.error}${res.ms ? ` (after ${res.ms} ms)` : ''}</p>`)}`;
 }
 
+// A log line with the time in place of the milliseconds since start, e.g.
+// "2026-12-15 12:34:56 I pl_ts: …". As logged while the clock isn't set.
+function logText([, text, upMs], bootMs, format) {
+  if (bootMs == null || upMs == null) return text;
+  return `${format(bootMs + upMs)} ${text.replace(/^([EWIDV]) \(\d+\) /, '$1 ')}`;
+}
+
 function LogsPage() {
+  const [bootMs, setBootMs] = useState(null);
   const [rows, setRows] = useState([]);
   const [paused, setPaused] = useState(false);
   const [error, setError] = useState(null);
@@ -895,6 +915,7 @@ function LogsPage() {
       try {
         const r = await api('GET', `/api/logs?after=${after.current}`);
         setError(null);
+        setBootMs(r.boot_ms);
         if (r.lines.length) {
           after.current = r.next;
           const el = box.current;
@@ -911,15 +932,15 @@ function LogsPage() {
     tick();
     return () => { stop = true; clearTimeout(timer); };
   }, [paused]);
-  const saveLog = () => saveBlob(new Blob([rows.map((r) => r[1]).join('\n') + '\n'], { type: 'text/plain' }), 'pilotlight-log.txt');
+  const saveLog = () => saveBlob(new Blob([rows.map((r) => logText(r, bootMs, (ms) => new Date(ms).toISOString())).join('\n') + '\n'], { type: 'text/plain' }), 'pilotlight-log.txt');
   return html`<h1>Logs</h1>
     <div class="row" style="margin-bottom:.75rem">
       <button type="button" onClick=${() => setPaused(!paused)}>${paused ? 'Resume' : 'Pause'}</button>
       <button type="button" onClick=${saveLog} disabled=${!rows.length}>Download</button>
-      <span class="muted">Recent lines only. They are lost when the device restarts.</span>
+      <span class="muted">Recent lines only. They are lost when the device restarts.${bootMs == null && rows.length > 0 && ' The clock isn\'t set yet: the numbers are milliseconds since start.'}</span>
     </div>
     ${error && html`<p class="note warn">${error}</p>`}
-    <pre class="log" ref=${box}>${rows.map(([seq, t]) => html`<div key=${seq} class=${t[0] === 'E' ? 'E' : t[0] === 'W' ? 'W' : ''}>${t}</div>`)}</pre>`;
+    <pre class="log" ref=${box}>${rows.map((r) => html`<div key=${r[0]} class=${r[1][0] === 'E' ? 'E' : r[1][0] === 'W' ? 'W' : ''}>${logText(r, bootMs, localTime)}</div>`)}</pre>`;
 }
 
 function CoredumpPage() {

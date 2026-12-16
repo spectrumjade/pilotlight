@@ -179,6 +179,11 @@ cJSON *pl_settings_to_json(const pl_settings_t *s, bool include_secrets) {
         add(ota, "confirm_timeout_s", cJSON_CreateNumber(s->ota.confirm_timeout_s), &ok);
     }
 
+    cJSON *tm = obj(root, "time", &ok);
+    if (tm) {
+        add(tm, "ntp_server", cJSON_CreateString(s->time.ntp_server), &ok);
+    }
+
     if (!ok) {
         cJSON_Delete(root);
         return NULL;
@@ -355,7 +360,8 @@ static void get_str_array(jctx_t *c, const cJSON *o, const char *path, const cha
     *count = (uint8_t)n;
 }
 
-static const char *const ROOT_KEYS[] = { "v", "device", "wifi", "tailscale", "routing", "web", "recovery", "ota", NULL };
+static const char *const ROOT_KEYS[] = { "v", "device", "wifi", "tailscale", "routing", "web", "recovery", "ota",
+                                         "time", NULL };
 static const char *const DEVICE_KEYS[] = { "hostname", "led", "log_level", NULL };
 static const char *const WIFI_KEYS[] = { "networks", "country", "tx_power_dbm", NULL };
 static const char *const NET_KEYS[] = { "ssid", "password", "hidden", NULL };
@@ -368,6 +374,7 @@ static const char *const REC_KEYS[] = { "ml_restart_after_s", "reboot_after_s", 
                                         "lkg_after_failed_boots", "rescue_after_failed_boots",
                                         "revert_window_s", "lkg_promote_after_s", "healthy_after_s", NULL };
 static const char *const OTA_KEYS[] = { "confirm_timeout_s", NULL };
+static const char *const TIME_KEYS[] = { "ntp_server", NULL };
 
 static void parse_networks(jctx_t *c, const cJSON *wifi, pl_settings_t *s) {
     const cJSON *arr = cJSON_GetObjectItemCaseSensitive(wifi, "networks");
@@ -476,6 +483,10 @@ bool pl_settings_from_json(const cJSON *doc, const pl_settings_t *defaults, bool
     if ((o = get_section(c, doc, "ota"))) {
         check_keys(c, o, "ota", OTA_KEYS);
         GET_U32(c, o, "ota", "confirm_timeout_s", out->ota.confirm_timeout_s);
+    }
+    if ((o = get_section(c, doc, "time"))) {
+        check_keys(c, o, "time", TIME_KEYS);
+        get_str(c, o, "time", "ntp_server", out->time.ntp_server, sizeof(out->time.ntp_server));
     }
     return !c->failed;
 }
@@ -607,6 +618,11 @@ static bool validate_into(const pl_settings_t *s, pl_errors_t *e) {
 
     /* ota */
     range_u32(e, "ota.confirm_timeout_s", s->ota.confirm_timeout_s, 60, 1800);
+
+    /* time */
+    if (s->time.ntp_server[0] && !pl_text_dns_name_ok(s->time.ntp_server, PL_NTP_SERVER_MAX)) {
+        pl_errors_add(e, "time.ntp_server", "a host name or IPv4 address, or empty for the built-in servers");
+    }
 
     return e->count == before && e->truncated == trunc_before;
 }
@@ -828,6 +844,7 @@ unsigned pl_settings_diff(const pl_settings_t *a, const pl_settings_t *b) {
         { "web",                      PL_CHANGE_WEB },
         { "recovery",                 PL_CHANGE_LIVE },
         { "ota",                      PL_CHANGE_LIVE },
+        { "time",                     PL_CHANGE_LIVE },
     };
     cJSON *ja = pl_settings_to_json(a, true), *jb = pl_settings_to_json(b, true);
     unsigned bits = 0;

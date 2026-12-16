@@ -261,12 +261,14 @@ typedef struct {
     uint32_t first, last;
     char last_text[300];
     int stop_after;
+    uint64_t last_ms;
 } collect_t;
 
-static bool collect(void *ctx, uint32_t seq, const char *text) {
+static bool collect(void *ctx, uint32_t seq, uint64_t up_ms, const char *text) {
     collect_t *c = ctx;
     if (c->n == 0) c->first = seq;
     c->last = seq;
+    c->last_ms = up_ms;
     snprintf(c->last_text, sizeof(c->last_text), "%s", text);
     c->n++;
     return c->stop_after == 0 || c->n < c->stop_after;
@@ -279,14 +281,15 @@ static void test_logring(void) {
     collect_t c = { 0 };
     PL_CHECK_EQ_U(pl_logring_read(&r, 0, collect, &c), 0);
 
-    pl_logring_push(&r, "I (100) pl_ts: hello\n", 21);
-    pl_logring_push(&r, "\n", 1);                                   /* skipped */
-    pl_logring_push(&r, "\x1b[0;32mI (101) x: green\x1b[0m\r\n", 29);
+    pl_logring_push(&r, 100, "I (100) pl_ts: hello\n", 21);
+    pl_logring_push(&r, 100, "\n", 1);                                   /* skipped */
+    pl_logring_push(&r, 0x1234567890, "\x1b[0;32mI (101) x: green\x1b[0m\r\n", 29);
     memset(&c, 0, sizeof(c));
     PL_CHECK_EQ_U(pl_logring_read(&r, 0, collect, &c), 2);
     PL_CHECK_EQ_U(c.first, 1);
     PL_CHECK_EQ_U(c.last, 2);
     PL_CHECK_STR(c.last_text, "I (101) x: green");
+    PL_CHECK_EQ_U(c.last_ms, 0x1234567890);
     memset(&c, 0, sizeof(c));
     PL_CHECK_EQ_U(pl_logring_read(&r, 1, collect, &c), 1);
     PL_CHECK_EQ_U(c.first, 2);
@@ -297,13 +300,14 @@ static void test_logring(void) {
     char line[300];
     for (int i = 0; i < 500; i++) {
         int n = snprintf(line, sizeof(line), "line %d %.*s", i, i % 60, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
-        pl_logring_push(&r, line, (size_t)n);
+        pl_logring_push(&r, (uint64_t)i * 1000, line, (size_t)n);
     }
     memset(&c, 0, sizeof(c));
     int n = pl_logring_read(&r, 0, collect, &c);
     PL_CHECK(n > 10 && n < 500);
     PL_CHECK_EQ_U(c.last, 502);
     PL_CHECK_EQ_U(c.first, r.first_seq);
+    PL_CHECK_EQ_U(c.last_ms, 499000);
     PL_CHECK(strncmp(c.last_text, "line 499 ", 9) == 0);
     PL_CHECK(r.used <= r.size);
 
@@ -314,7 +318,7 @@ static void test_logring(void) {
 
     /* long lines are cut */
     memset(line, 'y', sizeof(line));
-    pl_logring_push(&r, line, sizeof(line));
+    pl_logring_push(&r, 7, line, sizeof(line));
     memset(&c, 0, sizeof(c));
     pl_logring_read(&r, 502, collect, &c);
     PL_CHECK_EQ_U(c.n, 1);

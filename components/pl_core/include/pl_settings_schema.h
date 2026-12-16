@@ -43,6 +43,7 @@ extern "C" {
 #define PL_NOISE_KEY_HEX_LEN     64
 #define PL_EXTRA_HOSTS_MAX       4
 #define PL_EXTRA_HOST_LEN_MAX    63
+#define PL_NTP_SERVER_MAX        63
 
 /* Same numbering as esp_log_level_t. */
 typedef enum {
@@ -108,6 +109,9 @@ typedef struct {
     struct {
         uint32_t confirm_timeout_s;
     } ota;
+    struct {
+        char ntp_server[PL_NTP_SERVER_MAX + 1];     /* "" = the built-in public servers */
+    } time;
 } pl_settings_t;
 
 /* Built-in defaults for an empty device. hostname must be a valid hostname
@@ -149,7 +153,7 @@ bool pl_settings_import(const pl_settings_t *cur, const pl_settings_t *defaults,
 bool pl_settings_equal(const pl_settings_t *a, const pl_settings_t *b);
 
 /* What a change from a to b needs (docs/DESIGN.md 5.3). Bits: */
-#define PL_CHANGE_LIVE      (1u << 0)   /* device.led/log_level, recovery.*, ota.*: apply in place */
+#define PL_CHANGE_LIVE      (1u << 0)   /* device.led/log_level, recovery.*, ota.*, time.*: apply in place */
 #define PL_CHANGE_TS        (1u << 1)   /* tailscale.*, routing.*, device.hostname: MicroLink reinit */
 #define PL_CHANGE_TS_CTRL   (1u << 2)   /* control server (host or key) changed: also drop its peer cache */
 #define PL_CHANGE_UPLINK    (1u << 3)   /* wifi.*: reconnect the uplink */

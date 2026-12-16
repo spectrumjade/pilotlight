@@ -11,6 +11,7 @@
 #include <string.h>
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -30,11 +31,12 @@ static int log_hook(const char *fmt, va_list ap) {
         int n = vsnprintf(s_line, sizeof(s_line), fmt, copy);
         if (n > 0) {
             size_t len = (size_t)n < sizeof(s_line) ? (size_t)n : sizeof(s_line) - 1;
+            uint64_t up_ms = (uint64_t)(esp_timer_get_time() / 1000);
             const char *p = s_line, *end = s_line + len;
             while (p < end) {                 /* one ring line per text line */
                 const char *nl = memchr(p, '\n', (size_t)(end - p));
                 size_t l = nl ? (size_t)(nl - p) : (size_t)(end - p);
-                pl_logring_push(&s_ring, p, l);
+                pl_logring_push(&s_ring, up_ms, p, l);
                 p += l + 1;
             }
         }

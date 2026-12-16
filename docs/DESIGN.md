@@ -24,7 +24,8 @@ on an interface it shouldn't answer on, (3) everything else.
 
 ```
 CMakeLists.txt            project; EXTRA_COMPONENT_DIRS = third_party/microlink/components
-sdkconfig.defaults        target, PSRAM, lwIP, router, OTA rollback, coredump, watchdogs, mDNS
+sdkconfig.defaults        target, PSRAM, lwIP, router, OTA rollback, coredump, watchdogs, mDNS,
+                          clock
 partitions.csv            §7.1
 main/                     app_main (wiring), the LED/button loop, serial console + Improv
 components/
@@ -33,7 +34,7 @@ components/
                           sessions, login rate limiter, password hashing helpers, log ring,
                           backoff, app-image header parser, boot decision + recovery ladder +
                           auto-revert, LED patterns + button holds, Improv framing,
-                          DNS-over-HTTP parsing
+                          DNS-over-HTTP parsing, clock decisions
   pl_board/               board definitions, LED and button drivers
   pl_settings/            NVS store (cur / lkg / prev / pend / revfrom), change events
   pl_uplink/              uplink manager, WiFi station + rescue AP, forwarding guard, mDNS
@@ -43,6 +44,7 @@ components/
   pl_ota/                 firmware upload, strict confirm, rollback detection
   pl_recovery/            boot counting, settings choice at boot, ladder, auto-revert,
                           rescue AP control, captive DNS, web self-check
+  pl_time/                the wall clock (SNTP)
   pl_diag/                log capture, ping, TCP test, coredump access, loopback self-check
 ui/                       index.html, app.js, app.css, favicon.svg; vendor/
 test/host/                CMake + ctest, -fsanitize=address,undefined
@@ -78,7 +80,7 @@ Two `esp_event` bases on the default loop: `PL_SETTINGS_EVENT` (settings changed
 
 **Boot order** (`main/main.c`): log ring → banner → NVS → OTA state (`pl_ota_init`, so recovery
 knows about a rollback) → `pl_recovery_boot` (counts the boot and loads the settings it picks) →
-admin password → board → netif and event loop → console → `pl_ts` → uplink → mDNS → exit-node DNS → web server →
+admin password → board → netif and event loop → console → `pl_ts` → clock → uplink → mDNS → exit-node DNS → web server →
 OTA confirm watcher → recovery task → LED/button loop.
 
 ### 3.2 Uplinks
@@ -110,6 +112,27 @@ MagicDNS name for the rest of the firmware (`pl_ts_get_status`).
 
 MicroLink's state callback fires only for some states and runs on MicroLink's tasks, where
 `microlink_stop()` is refused, so `pl_ts` polls `microlink_get_state()` instead.
+
+### 3.4 The clock (`pl_time`)
+
+lwIP's SNTP client keeps the system clock, on lwIP's own thread. It asks when the uplink comes up
+(after up to 1 s), again after every outage, and then every hour; the crystal drifts well under 0.1 s
+in between. Errors under 1 s are slewed, larger ones stepped. The clock runs on through a restart but
+not a power cut.
+
+- **Servers:** `time.cloudflare.com`, then `time.google.com`; or only `time.ntp_server` if set. NTP
+  servers offered by DHCP are not used: a router with a wrong clock could break TLS.
+- **Believed:** only an answer from the address asked, echoing the request's timestamp
+  (`SNTP_CHECK_RESPONSE=2`; lwIP's default takes any packet), and no time from before the firmware was
+  built (less a day, as the build time has no zone). After such an answer it asks again in a minute.
+  NTP itself isn't authenticated.
+- **Never needed:** timeouts, sessions and recovery use the time since start (`esp_timer`), which
+  doesn't jump. Without a time server the device works, and logs count from the start.
+- **Certificates:** their dates are checked (`MBEDTLS_HAVE_TIME_DATE`) only once the clock is set (fork
+  patch P11), so a blocked time server can't keep the device off its relay. Issuer and host name are
+  always checked.
+- **WireGuard** handshake timestamps must never go back; MicroLink takes the later of the clock and its
+  own stored counter.
 
 ---
 
@@ -297,7 +320,8 @@ defaults (unprovisioned).
                 "revert_window_s": 180,                 // 60–1800
                 "lkg_promote_after_s": 600,             // 60–86400
                 "healthy_after_s": 60 },                // 10–3600
-  "ota":      { "confirm_timeout_s": 300 }              // 60–1800
+  "ota":      { "confirm_timeout_s": 300 },             // 60–1800
+  "time":     { "ntp_server": "" }                      // host name or IPv4; "" = public servers (§3.4)
 }
 ```
 
@@ -322,7 +346,7 @@ Rules:
 
 | Class (`PL_CHANGE_*`) | Fields | Applied by | Safety net |
 |---|---|---|---|
-| `LIVE` | `device.led`, `device.log_level`, `recovery.*`, `ota.*` | in place | none needed |
+| `LIVE` | `device.led`, `device.log_level`, `recovery.*`, `ota.*`, `time.*` | in place | none needed |
 | `TS` (+ `TS_CTRL`, `HOSTNAME`) | `tailscale.*`, `routing.*`, `device.hostname` | `pl_ts` reinit (+ drop peer cache; DHCP/mDNS name) | auto-revert unless Tailscale reconnects |
 | `UPLINK` | `wifi.*` | WiFi reconnect; `pl_ts` rebinds | auto-revert unless Tailscale reconnects |
 | `WEB` | `web.*` | next request; mDNS service | auto-revert unless confirmed over the web |
@@ -389,7 +413,7 @@ All JSON. Errors are `{"error": "..."}`, or `422 {"errors": [{path, message}]}` 
 |---|---|
 | `GET /api/health` | `{ok, ts_state, uptime}`; no session. On the rescue AP also `setup`, `provisioned`, `lan_ip`, `ssid`, `auth_url` for the setup page. |
 | `POST /api/login`, `POST /api/logout` | sessions |
-| `GET /api/status` | `device` (hostname, uptime, reset reason, heap, forwarding-guard drops, connection class), `firmware` (§7.2), `tailscale` (state, `connected_for_s`, `not_connected_for_s` (while the uplink is up), IPv4/IPv6, `dns_name`, `login_url`, DERP region id/name/connected, advertised routes, `port_mapping` `{method, ip, port}` or null, `exit_dns` counters, peers `[{name, ip, online, direct}]`), `uplink` (SSID, BSSID, RSSI, channel, addresses), `recovery` (failed boots, boot settings, safe mode, pending trial, LKG state, last event, reboot countdown, rescue AP with SSID/password/clients) |
+| `GET /api/status` | `device` (hostname, uptime, `time_ms` (UTC since 1970, null until the clock is set), `time_synced_ago_s`, reset reason, heap, forwarding-guard drops, connection class), `firmware` (§7.2), `tailscale` (state, `connected_for_s`, `not_connected_for_s` (while the uplink is up), IPv4/IPv6, `dns_name`, `login_url`, DERP region id/name/connected, advertised routes, `port_mapping` `{method, ip, port}` or null, `exit_dns` counters, peers `[{name, ip, online, direct}]`), `uplink` (SSID, BSSID, RSSI, channel, addresses), `recovery` (failed boots, boot settings, safe mode, pending trial, LKG state, last event, reboot countdown, rescue AP with SSID/password/clients) |
 | `GET /api/settings` | current settings, secrets redacted |
 | `PATCH /api/settings` | merge-patch → `{applied, changes, revert_in_s?, needs_confirm?}`; `409` while another change is on trial |
 | `POST /api/settings/confirm` | keep the change on trial now |
@@ -405,7 +429,7 @@ All JSON. Errors are `{"error": "..."}`, or `422 {"errors": [{path, message}]}` 
 | `GET /api/derp-regions` | `{regions: [{id, code, name, avoid}]}` from the current DERP map |
 | `POST /api/diag/ping` | `{host, count ≤ 10}` → per-reply RTT |
 | `POST /api/diag/tcp` | `{host, port, timeout_ms ≤ 10000}` → `{ok, ms, errno}` |
-| `GET /api/logs?after=<seq>` | `{lines: [[seq, text]…], next, more}`, ≤ 300 lines |
+| `GET /api/logs?after=<seq>` | `{lines: [[seq, text, uptime_ms]…], next, more, boot_ms}`, ≤ 300 lines. `boot_ms` + `uptime_ms` is the time of a line; `boot_ms` is null until the clock is set. |
 | `GET /api/coredump/info`, `GET /api/coredump`, `DELETE /api/coredump` | summary / raw download / erase |
 | `GET /api/ota`, `POST /api/ota` | firmware info / upload (§7) |
 | `POST /api/reboot` | `{}` |
@@ -566,7 +590,9 @@ to the rescue AP.
 - Panics restart. Coredumps go to flash in ELF format (CRC32); the reset reason and any crash
   report show in the UI, with download and erase.
 - Logs: a 64 KB ring in PSRAM (~800 lines) fed by an `esp_log_set_vprintf` hook that still prints
-  everything; served by `/api/logs`, lost on restart.
+  everything; served by `/api/logs`, lost on restart. Each line keeps the uptime it was logged at, so the
+  UI can show the time of every line once the clock is set, also of those logged before (local time on
+  the page, UTC in the download). The console keeps milliseconds since start.
 
 ---
 

@@ -1,6 +1,6 @@
 /*
- * Log ring: the most recent log lines in a fixed buffer, each with a
- * sequence number, so a client can poll for "lines after N"
+ * Log ring: the most recent log lines in a fixed buffer, each with the
+ * uptime it was logged at and a sequence number, so a client can poll for "lines after N"
  * (GET /api/logs?after=N). Oldest lines are dropped to make room. The
  * caller serialises access.
  */
@@ -29,11 +29,11 @@ void pl_logring_init(pl_logring_t *r, void *mem, size_t size);
 
 /* Add one line. Trailing CR/LF and ANSI colour sequences are removed;
  * empty lines are skipped. */
-void pl_logring_push(pl_logring_t *r, const char *line, size_t len);
+void pl_logring_push(pl_logring_t *r, uint64_t up_ms, const char *line, size_t len);
 
 /* Called for each line, oldest first; return false to stop. text is NUL-
  * terminated. */
-typedef bool (*pl_logring_cb_t)(void *ctx, uint32_t seq, const char *text);
+typedef bool (*pl_logring_cb_t)(void *ctx, uint32_t seq, uint64_t up_ms, const char *text);
 
 /* Visit the lines with seq > after. Returns the number visited. */
 int pl_logring_read(const pl_logring_t *r, uint32_t after, pl_logring_cb_t cb, void *ctx);

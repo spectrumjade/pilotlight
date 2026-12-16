@@ -50,6 +50,9 @@ Open the device's name or address in a browser, from the same network (`http://<
 your tailnet (`http://<name>/`). The Status page shows both. From there you can change every setting,
 install updates, back up the settings and look at the logs.
 
+**Time:** the device gets the time from the internet, for its logs and for checking certificates. If your
+network blocks public time servers, enter your own on the *Device* page.
+
 **Updates:** download the `.bin` file of the latest
 [release](https://github.com/spectrumjade/pilotlight/releases) and install it on the *Firmware* page. If
 the new version can't connect, the device goes back to the old one.

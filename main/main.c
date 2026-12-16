@@ -3,7 +3,7 @@
  *
  * Boot order: log ring, banner, NVS, OTA state, recovery (counts the boot
  * and loads the settings it picks), admin password, board, network stack,
- * serial console, Tailscale manager, uplink (WiFi), mDNS, DNS for
+ * serial console, Tailscale manager, clock (SNTP), uplink (WiFi), mDNS, DNS for
  * exit-node clients, web server, firmware confirm, recovery ladder. Then the
  * main task runs the LED and button.
  */
@@ -33,6 +33,7 @@
 #include "pl_ota.h"
 #include "pl_recovery.h"
 #include "pl_settings.h"
+#include "pl_time.h"
 #include "pl_ts.h"
 #include "pl_uplink.h"
 #include "pl_web.h"
@@ -92,6 +93,7 @@ static void on_settings_changed(void *arg, esp_event_base_t base, int32_t id, vo
     if (ev->changes & PL_CHANGE_LIVE) {
         s_led_enabled = s->device.led;
         esp_log_level_set("*", (esp_log_level_t)s->device.log_level);
+        pl_time_set_server(s->time.ntp_server);
     }
     if (ev->changes & PL_CHANGE_HOSTNAME) pl_uplink_wifi_set_hostname(s->device.hostname);
     if (ev->changes & (PL_CHANGE_HOSTNAME | PL_CHANGE_WEB)) pl_mdns_update(s->device.hostname, s->web.lan);
@@ -189,6 +191,8 @@ void app_main(void) {
     if (err != ESP_OK) ESP_LOGE(TAG, "Console failed to start: %s", esp_err_to_name(err));
 
     ESP_ERROR_CHECK(pl_ts_start());
+    err = pl_time_start(s->time.ntp_server);
+    if (err != ESP_OK) ESP_LOGW(TAG, "Clock sync failed to start: %s", esp_err_to_name(err));
     if (s->wifi.count == 0) {
         ESP_LOGW(TAG, "No WiFi network configured. Join the setup WiFi shown above and open http://192.168.4.1/,");
         ESP_LOGW(TAG, "or use the serial console: set {\"wifi\":{\"networks\":[{\"ssid\":\"MyWiFi\",\"password\":\"...\"}]}}");

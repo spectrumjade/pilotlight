@@ -86,6 +86,16 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [ ] `max_peers` and `priority_peer` honoured on a tailnet with more peers than the limit.
 - [ ] Noted: MicroLink logs `DISCO PONG for <peer> from an address we did not ping, ignoring` in bursts for one peer (a router on the same LAN). Harmless; a candidate for a quieter log level upstream.
 
+## Clock
+
+- [ ] After a power cut: `Clock set over NTP` within a few seconds of WiFi connecting, with the right time; console `status` agrees.
+- [ ] The relay connects both before the clock is set (block UDP 123) and after it, with certificate dates checked.
+- [ ] Restart from the UI: the clock is right at once, before the first NTP answer.
+- [ ] Logs page shows local times, also for lines from before the clock was set; the download is in UTC.
+- [ ] `time.ntp_server` set to a LAN server takes effect without a restart; cleared again goes back to the public ones. A server that doesn't answer is harmless.
+- [ ] Still synced after a day (Status: under an hour ago), and within seconds of a WiFi outage ending.
+- [ ] Stack headroom of `tiT` (lwIP, runs SNTP) with the console `status` command.
+
 ## Forwarding guard
 
 - [x] Normal traffic isn't caught (0 drops after boot and the tests above); subnet route and exit node work with the guard in place.

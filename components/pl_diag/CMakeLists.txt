@@ -7,5 +7,5 @@ idf_component_register(
          "src/pl_diag_sys.c"
     INCLUDE_DIRS "include"
     REQUIRES pl_core esp_netif lwip esp_system
-    PRIV_REQUIRES espcoredump esp_partition log
+    PRIV_REQUIRES espcoredump esp_partition esp_timer log
 )

@@ -11,7 +11,7 @@ can be sent upstream unchanged.
 | | Commit |
 |---|---|
 | Upstream base | `ebfd26a` (2026-11-26, MicroLink 2.3.0) |
-| Patches on `pilotlight` | `a5bf1b3` P1, `c5888d3` P2, `b655bb8` P3, `676af9c` P5, `dc4ab0a` P6, `ad6558a` P7, `d79d020` P8, `b6b33af` P9, `e47f466` P10 (below) |
+| Patches on `pilotlight` | `a5bf1b3` P1, `c5888d3` P2, `b655bb8` P3, `676af9c` P5, `dc4ab0a` P6, `ad6558a` P7, `d79d020` P8, `b6b33af` P9, `e47f466` P10, `dde9294` P11 (below) |
 
 | Patch | What it adds | Used by |
 |---|---|---|
@@ -24,10 +24,11 @@ can be sent upstream unchanged.
 | **P8** `d79d020` | NAT traversal: endpoints learned from pings, CallMeMaybe repeated while relayed, the port-forward guess | always on (DESIGN §4.8) |
 | **P9** `b6b33af` | `microlink_config_t.port_mapping`: asks the router for a UDP port (PCP, NAT-PMP, UPnP) and advertises it; `microlink_get_port_mapping()` | `tailscale.port_mapping`, Status |
 | **P10** `e47f466` | the router's port is given back when MicroLink stops | port mapping turned off (DESIGN §4.8) |
+| **P11** `dde9294` | with `CONFIG_MBEDTLS_HAVE_TIME_DATE`, TLS certificate dates are checked, but only once the clock is set | relays and a TLS control server (DESIGN §3.4) |
 
 (There is no P4.)
 
-P1–P6, P9 and P10 are opt-in: with the new fields left at 0 and the getters unused, a build behaves exactly as
+P1–P6 and P9–P11 are opt-in: with the new fields left at 0, the date check off and the getters unused, a build behaves exactly as
 upstream. P7 and P8 change how every peer is reached. The commits keep MicroLink's CRLF line endings (its `.gitattributes`); edit with tools that preserve
 them, or a patch rewrites every line of the file.
 

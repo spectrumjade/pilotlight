@@ -247,6 +247,16 @@ static void test_validation(void) {
     PL_CHECK(has_error(&e, "recovery.rescue_after_failed_boots"));
     PL_CHECK(!patch(&D, "{\"recovery\":{\"revert_window_s\":30}}", &t, &e));
     PL_CHECK(!patch(&D, "{\"ota\":{\"confirm_timeout_s\":10}}", &t, &e));
+
+    /* time */
+    PL_CHECK_STR(D.time.ntp_server, "");
+    PL_CHECK(patch(&D, "{\"time\":{\"ntp_server\":\"ntp.example.com\"}}", &t, &e));
+    PL_CHECK_STR(t.time.ntp_server, "ntp.example.com");
+    PL_CHECK(patch(&t, "{\"time\":{\"ntp_server\":\"\"}}", &t, &e) && !t.time.ntp_server[0]);
+    PL_CHECK(patch(&D, "{\"time\":{\"ntp_server\":\"192.168.1.1\"}}", &t, &e));
+    PL_CHECK(!patch(&D, "{\"time\":{\"ntp_server\":\"ntp.example.com:123\"}}", &t, &e));
+    PL_CHECK(has_error(&e, "time.ntp_server"));
+    PL_CHECK(!patch(&D, "{\"time\":{\"server\":\"x\"}}", &t, &e) && has_error(&e, "time.server"));
 }
 
 static void test_error_list_truncates(void) {
@@ -371,6 +381,7 @@ static void test_diff(void) {
     DIFF("{\"web\":{\"lan\":false}}", PL_CHANGE_WEB);
     DIFF("{\"recovery\":{\"healthy_after_s\":120}}", PL_CHANGE_LIVE);
     DIFF("{\"ota\":{\"confirm_timeout_s\":600}}", PL_CHANGE_LIVE);
+    DIFF("{\"time\":{\"ntp_server\":\"192.168.1.1\"}}", PL_CHANGE_LIVE);
     DIFF("{\"device\":{\"led\":false},\"wifi\":{\"country\":\"US\"},\"routing\":{\"exit_node\":true}}",
          PL_CHANGE_LIVE | PL_CHANGE_UPLINK | PL_CHANGE_TS);
     /* a secret-only change is still a change */

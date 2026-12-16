@@ -21,6 +21,7 @@
 #include "pl_recovery.h"
 #include "pl_settings.h"
 #include "pl_text.h"
+#include "pl_time.h"
 #include "pl_ts.h"
 #include "pl_uplink.h"
 #include "pl_web.h"
@@ -365,6 +366,12 @@ static esp_err_t h_status(httpd_req_t *req) {
             free(s);
         }
         cJSON_AddNumberToObject(dev, "uptime_s", (double)pl_web_now_s());
+        pl_time_info_t t;
+        pl_time_get(&t);
+        if (t.set) cJSON_AddNumberToObject(dev, "time_ms", (double)t.now_ms);
+        else cJSON_AddNullToObject(dev, "time_ms");
+        if (t.synced) cJSON_AddNumberToObject(dev, "time_synced_ago_s", t.synced_ago_s);
+        else cJSON_AddNullToObject(dev, "time_synced_ago_s");
         cJSON_AddStringToObject(dev, "reset_reason", pl_diag_reset_reason_name(esp_reset_reason()));
         cJSON_AddNumberToObject(dev, "heap_internal_free", (double)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         cJSON_AddNumberToObject(dev, "heap_internal_min",
@@ -711,12 +718,13 @@ typedef struct {
     int n, max;
 } logs_ctx_t;
 
-static bool add_line(void *ctx, uint32_t seq, const char *text) {
+static bool add_line(void *ctx, uint32_t seq, uint64_t up_ms, const char *text) {
     logs_ctx_t *c = ctx;
-    cJSON *pair = cJSON_CreateArray();
+    cJSON *pair = cJSON_CreateArray();      /* [seq, text, uptime in ms] */
     if (!pair) return false;
     cJSON_AddItemToArray(pair, cJSON_CreateNumber(seq));
     cJSON_AddItemToArray(pair, cJSON_CreateString(text));
+    cJSON_AddItemToArray(pair, cJSON_CreateNumber((double)up_ms));
     cJSON_AddItemToArray(c->arr, pair);
     c->last = seq;
     return ++c->n < c->max;
@@ -737,6 +745,10 @@ static esp_err_t h_logs(httpd_req_t *req) {
     if (doc) {
         cJSON_AddNumberToObject(doc, "next", c.last);
         cJSON_AddBoolToObject(doc, "more", c.n >= c.max);
+        pl_time_info_t t;
+        pl_time_get(&t);
+        if (t.set) cJSON_AddNumberToObject(doc, "boot_ms", (double)t.boot_ms);
+        else cJSON_AddNullToObject(doc, "boot_ms");
     }
     return pl_web_send_json(req, "200 OK", doc);
 }
