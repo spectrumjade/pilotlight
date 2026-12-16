@@ -79,7 +79,7 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [ ] Port mapping: comes back after the router restarts; a router that refuses or has none only logs it; double NAT.
 - [ ] Direct connection over IPv4 without port mapping: a peer behind an ordinary NAT, and UDP 51820 forwarded by hand behind a difficult one.
 - [ ] A `/32` takes priority over another online router's wider route.
-- [x] `ctrl_transport = tls` against Tailscale: certificate verified, connected; costs ~30 KB internal RAM while up.
+- [x] `ctrl_transport = tls` against Tailscale: certificate verified, connected. Internal memory while up not measured since the TLS buffers moved to PSRAM.
 - [x] Status shows the MagicDNS name and the relay region by name; `/api/derp-regions` lists the regions with names.
 - [x] Relay region chosen by name on the Tailscale page (Los Angeles) saves and takes effect.
 - [ ] Headscale: `ctrl_host` + `ctrl_noise_key` joins over TLS; switching back to Tailscale clears the peer cache.

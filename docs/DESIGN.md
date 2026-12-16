@@ -156,8 +156,7 @@ the `PL_DEFAULT_*` Kconfig options (hostname prefix, max peers, web toggles).
 
 `ctrl_transport = auto` means plain HTTP on port 80 to Tailscale's own server (the Noise protocol
 encrypts it anyway) and TLS on 443 to a custom server, since self-hosted servers usually sit behind
-HTTPS. An open TLS session holds about 30 KB of internal RAM for as long as the control connection
-is up. `derp_region` is a fallback: when the control server assigns a home region, that wins.
+HTTPS. TLS session buffers are in PSRAM (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`). `derp_region` is a fallback: when the control server assigns a home region, that wins.
 
 ### 4.4 Interface hygiene
 
