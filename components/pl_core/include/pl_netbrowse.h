@@ -14,9 +14,9 @@
 extern "C" {
 #endif
 
-#define PL_NB_MAX_HOSTS     96
+#define PL_NB_MAX_HOSTS     128
 #define PL_NB_MAX_SERVICES  16      /* per host */
-#define PL_NB_MAX_TYPES     48
+#define PL_NB_MAX_TYPES     64
 #define PL_NB_NAME_MAX      63
 #define PL_NB_TYPE_MAX      23      /* "_http._tcp"; service names are at most 15 characters */
 
@@ -35,7 +35,7 @@ typedef struct {
     pl_nb_service_t services[PL_NB_MAX_SERVICES];
 } pl_nb_host_t;
 
-typedef struct {                    /* ~150 KB: keep it in PSRAM */
+typedef struct {                    /* ~200 KB: keep it in PSRAM */
     int count;
     bool truncated;                 /* something didn't fit */
     pl_nb_host_t hosts[PL_NB_MAX_HOSTS];

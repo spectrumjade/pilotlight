@@ -263,14 +263,16 @@ and no forwarded port, traffic stays relayed.
 Lists the devices that announce services over mDNS, one row per host (`pl_uplink/src/pl_mdns_scan.c`,
 the list itself in `pl_core/pl_netbrowse.c`). Only on request; nothing is browsed in the background.
 
-A scan takes about 10 s: which service types are there (`_services._dns-sd._udp`, plus a few common
-ones for devices that don't answer that), then each type, 6 at a time for 1.5 s, then single queries for
-hosts and addresses the answers left out (at most 16 of each). Results appear as they arrive and stay
-until the next scan or restart, in PSRAM: at most 96 hosts, 16 services each, 48 types; `truncated` says
-when something didn't fit.
+A scan takes about 20 s on a busy network: which service types are there (`_services._dns-sd._udp`, plus
+a few common ones for devices that don't answer that), then each type for 2 s, then single queries for
+hosts and addresses the answers left out (at most 32 of each, 8 hosts per type). Queries start 200 ms
+apart: sent in bursts, many multicast queries never reach the network. Results appear as they arrive and
+stay until the next scan or restart, in PSRAM: at most 128 hosts, 16 services each, 64 types; `truncated`
+says when something didn't fit.
 
 Only hosts on the uplink's own network segment show up, and multicast gets lost on WiFi, so a scan can
-miss some. Names are whatever a device sends: invalid UTF-8, control and text-direction characters
+miss some, and two scans in a row differ (on a network with about 135 Matter entries, 60 to 74 devices).
+Names are whatever a device sends: invalid UTF-8, control and text-direction characters
 become `?`. The UI links web pages by address, since `.local` names don't resolve over the tailnet. TXT
 records aren't read.
 

@@ -1,8 +1,8 @@
 /*
  * Network browser: one mDNS scan at a time, on a task that exists only while
  * it runs (docs/DESIGN.md 4.9). First asks which service types there are,
- * then for each type, a few at a time, then for whatever the answers left
- * out. Results show up as they arrive.
+ * then for each type, then for whatever the answers left out. Results show up
+ * as they arrive.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,12 +21,14 @@
 static const char *TAG = "pl_mdns_scan";
 
 #define STACK_BYTES   6144          /* PSRAM: nothing here touches flash */
-#define TYPES_MS      1500          /* the library asks again every second */
-#define SERVICES_MS   1500
-#define FOLLOWUP_MS   700
-#define PARALLEL      6
+#define TYPES_MS      2500          /* the library asks again every second */
+#define SERVICES_MS   2000
+#define FOLLOWUP_MS   1000
+#define GAP_MS        200           /* between queries: access points drop multicast that comes in bursts */
+#define IN_FLIGHT     10
 #define MAX_RESULTS   255           /* per type; the library counts in a uint8_t */
-#define MAX_FOLLOWUPS 16            /* of each kind */
+#define MAX_FOLLOWUPS 32            /* of each kind */
+#define MAX_PER_TYPE  8             /* of those: some homes have over 100 Matter entries */
 
 /* Asked for even if no one lists them: not every device answers the question
  * for its service types. */
@@ -62,14 +64,23 @@ typedef struct {
     } items[MAX_FOLLOWUPS];
 } missing_t;
 
+static void add_addresses(pl_nb_host_t *h, const mdns_ip_addr_t *a) {
+    for (; a; a = a->next) {
+        if (a->addr.type == ESP_IPADDR_TYPE_V4) pl_nb_add_ipv4(h, ntohl(a->addr.u_addr.ip4.addr));
+        else if (a->addr.type == ESP_IPADDR_TYPE_V6) pl_nb_add_ipv6(h, (const uint8_t *)a->addr.u_addr.ip6.addr);
+    }
+}
+
 static void add_result(const mdns_result_t *r, const char *type, missing_t *missing) {
     if (!r->hostname || !r->hostname[0]) {
         if (!missing || !r->instance_name || !r->instance_name[0] || !r->service_type || !r->proto) return;
+        int same = 0;
         for (int i = 0; i < missing->count; i++) {
-            if (strcmp(missing->items[i].instance, r->instance_name) == 0 &&
-                strcmp(missing->items[i].service, r->service_type) == 0) return;
+            if (strcmp(missing->items[i].service, r->service_type) != 0) continue;
+            if (strcmp(missing->items[i].instance, r->instance_name) == 0) return;
+            same++;
         }
-        if (missing->count == MAX_FOLLOWUPS) return;
+        if (same == MAX_PER_TYPE || missing->count == MAX_FOLLOWUPS) return;
         snprintf(missing->items[missing->count].instance, sizeof(missing->items[0].instance), "%s", r->instance_name);
         snprintf(missing->items[missing->count].service, sizeof(missing->items[0].service), "%s", r->service_type);
         snprintf(missing->items[missing->count].proto, sizeof(missing->items[0].proto), "%s", r->proto);
@@ -78,10 +89,7 @@ static void add_result(const mdns_result_t *r, const char *type, missing_t *miss
     }
     pl_nb_host_t *h = pl_nb_host(s_nb, r->hostname);
     if (!h) return;
-    for (const mdns_ip_addr_t *a = r->addr; a; a = a->next) {
-        if (a->addr.type == ESP_IPADDR_TYPE_V4) pl_nb_add_ipv4(h, ntohl(a->addr.u_addr.ip4.addr));
-        else if (a->addr.type == ESP_IPADDR_TYPE_V6) pl_nb_add_ipv6(h, (const uint8_t *)a->addr.u_addr.ip6.addr);
-    }
+    add_addresses(h, r->addr);
     pl_nb_add_service(s_nb, h, type, r->instance_name, r->port);
 }
 
@@ -96,56 +104,80 @@ static void find_types(pl_nb_types_t *types) {
     mdns_query_results_free(res);
 }
 
-static void find_services(const pl_nb_types_t *types, missing_t *missing) {
-    for (int first = 0; first < types->count; first += PARALLEL) {
-        int n = types->count - first < PARALLEL ? types->count - first : PARALLEL;
-        mdns_search_once_t *q[PARALLEL];
-        for (int i = 0; i < n; i++) {
-            char service[PL_NB_TYPE_MAX + 1];
-            snprintf(service, sizeof(service), "%s", types->types[first + i]);
-            char *dot = strchr(service, '.');
-            *dot = '\0';
-            q[i] = mdns_query_async_new(NULL, service, dot + 1, MDNS_TYPE_PTR, SERVICES_MS, MAX_RESULTS, NULL);
+/* Run count queries, starting one every GAP_MS with up to IN_FLIGHT waiting. */
+static void run(int count, mdns_search_once_t *(*start)(void *ctx, int i),
+                void (*done)(void *ctx, int i, const mdns_result_t *res), uint32_t timeout_ms, void *ctx) {
+    mdns_search_once_t *q[IN_FLIGHT];
+    for (int started = 0, finished = 0; finished < count;) {
+        if (started < count && started - finished < IN_FLIGHT) {
+            q[started % IN_FLIGHT] = start(ctx, started);
+            if (q[started % IN_FLIGHT]) vTaskDelay(pdMS_TO_TICKS(GAP_MS));
+            started++;
+            continue;
         }
-        for (int i = 0; i < n; i++) {
-            mdns_result_t *res = q[i] ? collect(q[i], SERVICES_MS) : NULL;
-            lock();
-            for (const mdns_result_t *r = res; r; r = r->next) add_result(r, types->types[first + i], missing);
-            s_info.done++;
-            unlock();
-            mdns_query_results_free(res);
-        }
+        mdns_search_once_t *oldest = q[finished % IN_FLIGHT];
+        mdns_result_t *res = oldest ? collect(oldest, timeout_ms) : NULL;
+        lock();
+        done(ctx, finished, res);
+        unlock();
+        mdns_query_results_free(res);
+        finished++;
     }
 }
 
-static void follow_up(const missing_t *missing) {
-    for (int i = 0; i < missing->count; i++) {
-        mdns_result_t *res = NULL;
-        char type[PL_NB_TYPE_MAX + 8];
-        snprintf(type, sizeof(type), "%s.%s", missing->items[i].service, missing->items[i].proto);
-        if (mdns_query_srv(missing->items[i].instance, missing->items[i].service, missing->items[i].proto,
-                           FOLLOWUP_MS, &res) != ESP_OK) continue;
-        lock();
-        for (const mdns_result_t *r = res; r; r = r->next) add_result(r, type, NULL);
-        unlock();
-        mdns_query_results_free(res);
-    }
-    int asked = 0;
-    for (int i = 0; asked < MAX_FOLLOWUPS; i++) {
-        char name[PL_NB_NAME_MAX + 1];
-        lock();
-        bool more = i < s_nb->count, ask = more && !s_nb->hosts[i].ipv4;
-        if (ask) memcpy(name, s_nb->hosts[i].name, sizeof(name));
-        unlock();
-        if (!more) break;
-        if (!ask) continue;
-        asked++;
-        esp_ip4_addr_t ip;
-        if (mdns_query_a(name, FOLLOWUP_MS, &ip) != ESP_OK) continue;
-        lock();
-        pl_nb_add_ipv4(&s_nb->hosts[i], ntohl(ip.addr));    /* only this task adds or sorts */
-        unlock();
-    }
+/* ---- the services of each type ---- */
+
+typedef struct {
+    const pl_nb_types_t *types;
+    missing_t *missing;
+} services_ctx_t;
+
+static mdns_search_once_t *services_start(void *ctx, int i) {
+    char service[PL_NB_TYPE_MAX + 1];
+    snprintf(service, sizeof(service), "%s", ((services_ctx_t *)ctx)->types->types[i]);
+    char *dot = strchr(service, '.');
+    *dot = '\0';
+    return mdns_query_async_new(NULL, service, dot + 1, MDNS_TYPE_PTR, SERVICES_MS, MAX_RESULTS, NULL);
+}
+
+static void services_done(void *ctx, int i, const mdns_result_t *res) {
+    const services_ctx_t *c = ctx;
+    int count = 0;
+    for (const mdns_result_t *r = res; r; r = r->next, count++) add_result(r, c->types->types[i], c->missing);
+    if (count == MAX_RESULTS) s_nb->truncated = true;
+    s_info.done++;
+    ESP_LOGD(TAG, "%s: %d answers, %d without a host so far", c->types->types[i], count, c->missing->count);
+}
+
+/* ---- the hosts of services whose answers didn't name one ---- */
+
+static mdns_search_once_t *hosts_start(void *ctx, int i) {
+    const missing_t *m = ctx;
+    return mdns_query_async_new(m->items[i].instance, m->items[i].service, m->items[i].proto, MDNS_TYPE_SRV,
+                                FOLLOWUP_MS, 1, NULL);
+}
+
+static void hosts_done(void *ctx, int i, const mdns_result_t *res) {
+    const missing_t *m = ctx;
+    char type[PL_NB_TYPE_MAX + 8];
+    snprintf(type, sizeof(type), "%s.%s", m->items[i].service, m->items[i].proto);
+    for (const mdns_result_t *r = res; r; r = r->next) add_result(r, type, NULL);
+}
+
+/* ---- the address of hosts without any ---- */
+
+typedef struct {
+    int count;
+    int host[MAX_FOLLOWUPS];        /* only this task adds or sorts: positions stay valid */
+} addresses_ctx_t;
+
+static mdns_search_once_t *address_start(void *ctx, int i) {
+    return mdns_query_async_new(s_nb->hosts[((addresses_ctx_t *)ctx)->host[i]].name, NULL, NULL, MDNS_TYPE_A,
+                                FOLLOWUP_MS, 1, NULL);
+}
+
+static void address_done(void *ctx, int i, const mdns_result_t *res) {
+    if (res) add_addresses(&s_nb->hosts[((addresses_ctx_t *)ctx)->host[i]], res->addr);
 }
 
 static void scan_task(void *arg) {
@@ -156,8 +188,15 @@ static void scan_task(void *arg) {
         lock();
         s_info.total = types->count;
         unlock();
-        find_services(types, missing);
-        follow_up(missing);
+        services_ctx_t sc = { .types = types, .missing = missing };
+        run(types->count, services_start, services_done, SERVICES_MS, &sc);
+        run(missing->count, hosts_start, hosts_done, FOLLOWUP_MS, missing);
+        addresses_ctx_t ac = { 0 };
+        for (int i = 0; i < s_nb->count && ac.count < MAX_FOLLOWUPS; i++) {
+            if (!s_nb->hosts[i].ipv4 && !s_nb->hosts[i].has_ipv6) ac.host[ac.count++] = i;
+        }
+        run(ac.count, address_start, address_done, FOLLOWUP_MS, &ac);
+        ESP_LOGD(TAG, "%d services without a host, %d hosts without an address", missing->count, ac.count);
     } else {
         ESP_LOGW(TAG, "Out of memory");
     }
