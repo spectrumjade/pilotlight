@@ -945,7 +945,7 @@ function NetworkPage() {
       Many don't, so this isn't a full list, and a scan can miss some: try again if one is missing.</p>
     <div class="row" style="margin-bottom:1rem">
       <button type="button" class="primary" disabled=${running || !res} onClick=${() => load('POST', {})}>${running ? 'Scanning…' : 'Scan'}</button>
-      <span class="muted">${running ? (res.total ? `${res.done} of ${res.total} kinds of service checked` : 'Asking what is there')
+      <span class="muted">${running ? (res.total ? `${res.done} of ${res.total} kinds of service checked` : 'Discovering services…')
         : res && res.age_s != null ? `${devices.length} ${devices.length === 1 ? 'device' : 'devices'}, ${duration(res.age_s)} ago` : 'Takes about 20 seconds.'}</span>
     </div>
     ${error && html`<p class="note warn">${error}</p>`}
