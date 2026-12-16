@@ -18,8 +18,8 @@ Enhancements that aren't built yet. Newest notes at the end of each item.
 - **Exit-node DNS over TCP** to the upstream server when an answer comes back truncated.
 - **Port mapping on UPnP routers that only take permanent mappings** (error 725). They are refused now,
   because nothing would remove the mapping if the device goes away.
-- **Make tunnel traffic faster, if possible.** A speed test from a phone on the same WiFi, using the
-  exit node over a direct connection, gives 2-3 Mbit/s. Measure where the time goes first (decryption,
-  queue hops, WiFi), then try: WiFi AMPDU (off), `-O2` instead of `-Os` for the packet path, queue
-  depths and task priorities, zero-copy receive (above). Traffic crosses the same radio twice, so part
-  of the limit is airtime. Re-check the internal memory low point after each change.
+- **Make tunnel traffic faster still.** Through the exit node, a client on the same WiFi gets about
+  6 Mbit/s (docs/DESIGN.md §10). Core 0 is then about 85% busy, and every packet crosses the radio
+  twice. Tried without a gain: WiFi AMPDU (10 KB of internal memory), normal instead of high WiFi
+  priority for tunnel packets, faster ChaCha20 and Poly1305 code. Left to try: zero-copy receive
+  (above). Wired Ethernet would remove the radio limit.

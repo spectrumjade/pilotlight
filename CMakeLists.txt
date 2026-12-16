@@ -37,6 +37,13 @@ endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(pilotlight)
 
+# The packet path at -O2, everything else at -Os (sdkconfig.defaults). At -O2
+# GCC also warns about MicroLink's intended strncpy() truncations.
+foreach(component lwip microlink esp_netif pl_uplink)
+    idf_component_get_property(component_lib ${component} COMPONENT_LIB)
+    target_compile_options(${component_lib} PRIVATE -O2 -Wno-error=stringop-truncation)
+endforeach()
+
 # Fail the build if the app image uses more than 85% of an OTA slot, so there
 # is always room to ship a fix over the air.
 idf_build_get_property(python PYTHON)

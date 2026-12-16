@@ -692,6 +692,11 @@ future Ethernet uplink) would capture it and WireGuard would stop receiving on t
 enabling only if throughput measurements show a clear win, together with a patch that binds the PCB
 to the active uplink.
 
+**Packet path.** WiFi, lwIP and MicroLink's socket task run on core 0, decryption on core 1. lwIP,
+MicroLink, `esp_netif` and `pl_uplink` are built at `-O2` (`CMakeLists.txt`), the rest at `-Os`. The
+32 KB instruction cache costs 16 KB of internal RAM. Heavy traffic can fill core 0 for up to a
+second; low-priority work there, such as the LED, waits, so its blinking gets uneven.
+
 ---
 
 ## 11. Testing and CI

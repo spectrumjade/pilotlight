@@ -50,14 +50,21 @@ CONFIG_ESP_COREDUMP_CHECKSUM_CRC32=y
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_FREERTOS_HZ=1000
 CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=4096
-# -Os; MicroLink builds its crypto at -O2 regardless
+# -Os; the packet path is built at -O2 (CMakeLists.txt)
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+# Double the default instruction cache (16 KB more internal RAM): the packet
+# path, WiFi to lwIP to MicroLink and back, runs from flash
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
 
 # --- lwIP: MicroLink needs, plus dual stack and forwarding --------------------
 CONFIG_LWIP_MAX_SOCKETS=24
 CONFIG_LWIP_MAX_ACTIVE_TCP=24
 CONFIG_LWIP_SO_RCVBUF=y
 CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=64
+# Packets waiting per UDP socket: all tunnel traffic arrives on one (default 6)
+CONFIG_LWIP_UDP_RECVMBOX_SIZE=32
+# lwIP next to WiFi on core 0; MicroLink decrypts on core 1
+CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=32768
 CONFIG_LWIP_TCP_WND_DEFAULT=32768
 CONFIG_LWIP_IPV6=y
