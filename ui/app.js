@@ -941,8 +941,7 @@ function NetworkPage() {
   }, [running]);
   const devices = res ? res.devices : [];
   return html`<h1>Network</h1>
-    <p class="lede">Devices that announce themselves (mDNS, also called Bonjour) on the network this device is connected to.
-      Many don't, so this isn't a full list, and a scan can miss some: try again if one is missing.</p>
+    <p class="lede">mDNS discovery scan of the local network. Results can vary between scans.</p>
     <div class="row" style="margin-bottom:1rem">
       <button type="button" class="primary" disabled=${running || !res} onClick=${() => load('POST', {})}>${running ? 'Scanning…' : 'Scan'}</button>
       <span class="muted">${running ? (res.total ? `${res.done} of ${res.total} kinds of service checked` : 'Discovering services…')
