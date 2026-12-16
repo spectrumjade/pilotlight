@@ -949,7 +949,7 @@ function NetworkPage() {
         : res && res.age_s != null ? `${devices.length} ${devices.length === 1 ? 'device' : 'devices'}, ${duration(res.age_s)} ago` : 'Takes about 20 seconds.'}</span>
     </div>
     ${error && html`<p class="note warn">${error}</p>`}
-    ${res && res.truncated && html`<p class="note warn">There is more than fits in this list.</p>`}
+    ${res && res.truncated && html`<p class="note warn">Some results were left out: this network has more than one scan can hold.</p>`}
     ${devices.length > 0 && html`<div class="panel"><table class="devices">
       <thead><tr><th>Device</th><th>Address</th><th>Services</th></tr></thead>
       <tbody>${devices.map((d) => html`<tr key=${d.name}>

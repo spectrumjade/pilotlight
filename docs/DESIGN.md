@@ -268,10 +268,10 @@ a few common ones for devices that don't answer that), then each type for 2 s, t
 hosts and addresses the answers left out (at most 32 of each, 8 hosts per type). Queries start 200 ms
 apart: sent in bursts, many multicast queries never reach the network. Results appear as they arrive and
 stay until the next scan or restart, in PSRAM: at most 128 hosts, 16 services each, 64 types; `truncated`
-says when something didn't fit.
+says when a host or service didn't fit. The number of answers per type isn't limited.
 
 Only hosts on the uplink's own network segment show up, and multicast gets lost on WiFi, so a scan can
-miss some, and two scans in a row differ (on a network with about 135 Matter entries, 60 to 74 devices).
+miss some, and two scans in a row differ (on a network with about 135 Matter entries, 51 to 97 devices).
 Names are whatever a device sends: invalid UTF-8, control and text-direction characters
 become `?`. The UI links web pages by address, since `.local` names don't resolve over the tailnet. TXT
 records aren't read.

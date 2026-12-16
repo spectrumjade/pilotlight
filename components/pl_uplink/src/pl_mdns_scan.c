@@ -26,7 +26,7 @@ static const char *TAG = "pl_mdns_scan";
 #define FOLLOWUP_MS   1000
 #define GAP_MS        200           /* between queries: access points drop multicast that comes in bursts */
 #define IN_FLIGHT     10
-#define MAX_RESULTS   255           /* per type; the library counts in a uint8_t */
+#define NO_LIMIT      0             /* on the results; the library keeps them in PSRAM, and can only count to 255 */
 #define MAX_FOLLOWUPS 32            /* of each kind */
 #define MAX_PER_TYPE  8             /* of those: some homes have over 100 Matter entries */
 
@@ -97,7 +97,7 @@ static void find_types(pl_nb_types_t *types) {
     for (size_t i = 0; i < sizeof(COMMON) / sizeof(COMMON[0]); i++) pl_nb_add_type(types, COMMON[i], "_tcp");
     /* No limit on the results: the library doesn't drop repeated answers to
      * this question, so a limit would be used up by a few devices. */
-    mdns_search_once_t *q = mdns_query_async_new(NULL, "_services._dns-sd", "_udp", MDNS_TYPE_PTR, TYPES_MS, 0, NULL);
+    mdns_search_once_t *q = mdns_query_async_new(NULL, "_services._dns-sd", "_udp", MDNS_TYPE_PTR, TYPES_MS, NO_LIMIT, NULL);
     if (!q) return;
     mdns_result_t *res = collect(q, TYPES_MS);
     for (const mdns_result_t *r = res; r; r = r->next) pl_nb_add_type(types, r->service_type, r->proto);
@@ -137,14 +137,13 @@ static mdns_search_once_t *services_start(void *ctx, int i) {
     snprintf(service, sizeof(service), "%s", ((services_ctx_t *)ctx)->types->types[i]);
     char *dot = strchr(service, '.');
     *dot = '\0';
-    return mdns_query_async_new(NULL, service, dot + 1, MDNS_TYPE_PTR, SERVICES_MS, MAX_RESULTS, NULL);
+    return mdns_query_async_new(NULL, service, dot + 1, MDNS_TYPE_PTR, SERVICES_MS, NO_LIMIT, NULL);
 }
 
 static void services_done(void *ctx, int i, const mdns_result_t *res) {
     const services_ctx_t *c = ctx;
     int count = 0;
     for (const mdns_result_t *r = res; r; r = r->next, count++) add_result(r, c->types->types[i], c->missing);
-    if (count == MAX_RESULTS) s_nb->truncated = true;
     s_info.done++;
     ESP_LOGD(TAG, "%s: %d answers, %d without a host so far", c->types->types[i], count, c->missing->count);
 }
