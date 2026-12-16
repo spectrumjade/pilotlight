@@ -156,7 +156,8 @@ the `PL_DEFAULT_*` Kconfig options (hostname prefix, max peers, web toggles).
 
 `ctrl_transport = auto` means plain HTTP on port 80 to Tailscale's own server (the Noise protocol
 encrypts it anyway) and TLS on 443 to a custom server, since self-hosted servers usually sit behind
-HTTPS. TLS session buffers are in PSRAM (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`). `derp_region` is a fallback: when the control server assigns a home region, that wins.
+HTTPS. TLS session buffers are in PSRAM (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`). `derp_region` is a
+fallback: when the control server assigns a home region, that wins.
 
 ### 4.4 Interface hygiene
 
@@ -693,8 +694,9 @@ to the active uplink.
 
 **Packet path.** WiFi, lwIP and MicroLink's socket task run on core 0, decryption on core 1. lwIP,
 MicroLink, `esp_netif` and `pl_uplink` are built at `-O2` (`CMakeLists.txt`), the rest at `-Os`. The
-32 KB instruction cache costs 16 KB of internal RAM. Heavy traffic can fill core 0 for up to a
-second; low-priority work there, such as the LED, waits, so its blinking gets uneven.
+32 KB instruction cache costs 16 KB of internal RAM. WiFi frame aggregation (AMPDU) costs about
+10 KB and doubles exit-node throughput, from about 3 to 6 Mbit/s. Heavy traffic can fill core 0 for
+up to a second; low-priority work there, such as the LED, waits, so its blinking gets uneven.
 
 ---
 

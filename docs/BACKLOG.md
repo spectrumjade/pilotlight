@@ -20,6 +20,7 @@ Enhancements that aren't built yet. Newest notes at the end of each item.
   because nothing would remove the mapping if the device goes away.
 - **Make tunnel traffic faster still.** Through the exit node, a client on the same WiFi gets about
   6 Mbit/s (docs/DESIGN.md §10). Core 0 is then about 85% busy, and every packet crosses the radio
-  twice. Tried without a gain: WiFi AMPDU (10 KB of internal memory), normal instead of high WiFi
-  priority for tunnel packets, faster ChaCha20 and Poly1305 code. Left to try: zero-copy receive
-  (above). Wired Ethernet would remove the radio limit.
+  twice. Tried without a gain: normal instead of high WiFi priority for tunnel packets, faster
+  ChaCha20 and Poly1305 code. Left to try: zero-copy receive (above). Wired Ethernet would remove the
+  radio limit. Measure through the exit node: a client talking to the device itself crosses its radio
+  once and doesn't show the gain from AMPDU.
