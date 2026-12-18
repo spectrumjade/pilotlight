@@ -9,11 +9,16 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "lwip/opt.h"
 #include "nvs.h"
 #include "pl_routes.h"
 #include "pl_settings.h"
 #include "pl_text.h"
 #include "pl_uplink.h"
+
+/* Otherwise esp_netif takes the WireGuard device for an esp_netif_t and, from
+ * ESP-IDF 6.1, crashes on most devices (sdkconfig.defaults). */
+_Static_assert(LWIP_ESP_NETIF_DATA, "CONFIG_ESP_NETIF_BRIDGE_EN or CONFIG_LWIP_PPP_SUPPORT is needed");
 
 static const char *TAG = "pl_ts";
 

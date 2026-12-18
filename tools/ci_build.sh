@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Build the firmware inside the pinned ESP-IDF container, exactly as CI does.
-#   tools/ci_build.sh [image]        (default espressif/idf:v5.5.6)
+#   tools/ci_build.sh [image]        (default espressif/idf:v6.1.1)
 # Run from the repository root, with submodules checked out. Writes build/,
 # including build/size.txt and build/THIRD_PARTY_LICENSES.txt. The build fails if the app exceeds 85% of a slot.
 set -euo pipefail
-IMAGE="${1:-espressif/idf:v5.5.6}"
+IMAGE="${1:-espressif/idf:v6.1.1}"
 cd "$(dirname "$0")/.."
 docker run --rm \
   -v "$PWD:/project" -w /project \

@@ -3,6 +3,6 @@
 idf_component_register(
     SRCS "src/pl_recovery.c" "src/pl_captive_dns.c"
     INCLUDE_DIRS "include"
-    REQUIRES pl_core json
+    REQUIRES pl_core
     PRIV_REQUIRES pl_settings pl_ts pl_uplink pl_ota pl_diag nvs_flash esp_timer esp_wifi esp_netif lwip log
 )

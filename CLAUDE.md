@@ -10,11 +10,11 @@ architecture; it describes the current system and is the reference for behaviour
 # Host unit tests (pure C in components/pl_core, ASan/UBSan) — fast, run after every change
 cmake -S test/host -B build-host && cmake --build build-host && ctest --test-dir build-host --output-on-failure
 
-# Firmware (ESP-IDF v5.5.6 activated in the shell)
+# Firmware (ESP-IDF v6.1.1 activated in the shell)
 idf.py build                         # also fails if the app exceeds 85% of an OTA slot
 idf.py -p <port> flash monitor
 
-# Exactly as CI (Docker, espressif/idf:v5.5.6); afterwards: rm -rf build sdkconfig
+# Exactly as CI (Docker, espressif/idf:v6.1.1); afterwards: rm -rf build sdkconfig
 tools/ci_build.sh
 
 # Release tools' tests; version of this checkout
@@ -30,7 +30,7 @@ after changing the defaults. `managed_components/` is fetched from `dependencies
 ## Layout
 
 - `components/pl_core/` — **pure C, no ESP-IDF headers**: settings schema, validation, routes,
-  web checks, sessions, rate limiter, recovery state machines, LED patterns, Improv framing.
+  web checks, sessions, rate limiter, PBKDF2, recovery state machines, LED patterns, Improv framing.
   Logic goes here when it can, with host tests in `test/host/`.
 - Other `components/pl_*` are thin ESP-IDF shells: `pl_settings` (NVS), `pl_uplink` (WiFi,
   rescue AP, forwarding guard, mDNS), `pl_ts` (MicroLink), `pl_web` (HTTP/API/UI), `pl_ota`,

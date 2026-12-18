@@ -43,8 +43,6 @@ CONFIG_ESP_INT_WDT=y
 CONFIG_ESP_BROWNOUT_DET=y
 CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
-CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
-CONFIG_ESP_COREDUMP_CHECKSUM_CRC32=y
 
 # --- CPU / FreeRTOS / compiler -------------------------------------------------
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
@@ -71,12 +69,15 @@ CONFIG_LWIP_IPV6=y
 CONFIG_LWIP_IPV6_AUTOCONFIG=y
 # MicroLink implements lwip_hook_ip6_input() for NAT66
 CONFIG_LWIP_HOOK_IP6_INPUT_DEFAULT=y
+# No bridge is used. This makes esp_netif keep its pointer in a slot of its own
+# instead of netif->state, where MicroLink's WireGuard interface has its device.
+# Without it ESP-IDF 6.1 reads part of the WireGuard public key as a pointer
+# when the interface comes up, and crashes with most keys (checked in pl_ts.c).
+CONFIG_ESP_NETIF_BRIDGE_EN=y
 
 # --- mbedTLS (MicroLink's Noise needs ChaCha20-Poly1305 and HKDF) -------------
 CONFIG_MBEDTLS_CHACHA20_C=y
-CONFIG_MBEDTLS_POLY1305_C=y
 CONFIG_MBEDTLS_CHACHAPOLY_C=y
-CONFIG_MBEDTLS_HKDF_C=y
 CONFIG_MBEDTLS_SSL_PROTO_TLS1_2=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 # TLS session buffers (DERP is always TLS; ~20 KB per session) in PSRAM

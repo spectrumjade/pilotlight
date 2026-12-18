@@ -14,7 +14,7 @@ on an interface it shouldn't answer on, (3) everything else.
 
 | Item | Choice |
 |---|---|
-| ESP-IDF | **v5.5.6**, pinned in CI (`espressif/idf:v5.5.6`). |
+| ESP-IDF | **v6.1.1**, pinned in CI (`espressif/idf:v6.1.1`). |
 | Board | Any ESP32-S3 with ≥ 8 MB flash and 8 MB **octal** PSRAM (modules …R8; Seeed XIAO ESP32-S3), one image for all. Octal or quad PSRAM is fixed at build time, so 2 MB (quad) boards would need a second image; on those the app only prints that the board isn't supported. Status LED: a plain one on **GPIO21, active-low** (XIAO) and NeoPixels on **GPIO48** and **GPIO38** (§9.5); BOOT button on **GPIO0** (a strapping pin, a normal input after reset). Console and Improv on the native USB Serial/JTAG port and on UART0, which many boards have on a second USB port. Boards are a Kconfig choice in `pl_board`. |
 | MicroLink | Git submodule at `third_party/microlink`, pinned to the fork's `pilotlight` branch: upstream plus small, separately upstreamable patches (docs/MICROLINK.md). |
 | Other components | `espressif/mdns` from the component registry (`components/pl_uplink/idf_component.yml`, locked in `dependencies.lock`). |
@@ -421,7 +421,8 @@ On `RESCUE`, a GET for any other Host (and not under `/api/`) gets a `302` to
 
 **Admin password:** on first boot, 16 random characters without lookalikes, printed once on the
 serial console with `printf` (never through the log ring the API serves). Stored as
-PBKDF2-HMAC-SHA256 (10,000 iterations, 16-byte salt) in `pl_sys/auth`; a login check takes ~0.65 s.
+PBKDF2-HMAC-SHA256 (10,000 iterations, 16-byte salt) in `pl_sys/auth`; a login check takes ~90 ms
+with our own loop on the SHA peripheral (`pl_pbkdf2`; mbedTLS 4's takes 0.9 s).
 Chosen on the setup page or through the one-time link of a USB install (§9.3), changed in the UI
 (needs the old one), or replaced with `password reset` on the console. Without usable NVS a temporary one is printed on every boot.
 
@@ -741,9 +742,18 @@ to the active uplink.
 
 **Packet path.** WiFi, lwIP and MicroLink's socket task run on core 0, decryption on core 1. lwIP,
 MicroLink, `esp_netif` and `pl_uplink` are built at `-O2` (`CMakeLists.txt`), the rest at `-Os`. The
-32 KB instruction cache costs 16 KB of internal RAM. WiFi frame aggregation (AMPDU) costs about
+32 KB instruction cache costs 16 KB of internal RAM. FreeRTOS and the ring buffers stay in flash
+(ESP-IDF 6's default): in IRAM they cost 12 KB and tailnet throughput was the same. WiFi frame aggregation (AMPDU) costs about
 10 KB and doubles exit-node throughput, from about 3 to 6 Mbit/s. Heavy traffic can fill core 0 for
 up to a second; low-priority work there, such as the LED, waits, so its blinking gets uneven.
+
+**WireGuard interface and `esp_netif`.** MicroLink adds its interface to lwIP directly, so `esp_netif`
+doesn't know it. By default `esp_netif` keeps its own pointer in lwIP's `netif->state`, where this
+interface has its WireGuard device, and ESP-IDF 6.1 follows that pointer whenever an interface goes up or
+down: it reads part of the device's public key as an address and crashes with most keys
+([MicroLink #48](https://github.com/CamM2325/microlink/issues/48)). `CONFIG_ESP_NETIF_BRIDGE_EN`
+moves `esp_netif`'s pointer to a slot of its own, which is NULL for this interface; no bridge is used.
+`pl_ts.c` refuses to compile without it.
 
 ---
 
@@ -753,10 +763,10 @@ up to a second; low-priority work there, such as the LED, waits, so its blinking
 (validation of every field, merge-patch, secret handling, migration, export/import), routes, Host
 and CSRF checks (literals, IPv6 forms, ports, names, rebinding-style inputs, oversized input),
 sessions, rate limiter, app-image parser, text helpers, backoff, boot decision, ladder,
-auto-revert, LED patterns and button holds, Improv framing.
+auto-revert, LED patterns and button holds, Improv framing, PBKDF2 (published vectors).
 
 **CI** (`.github/workflows/ci.yml`): host tests on Ubuntu, and the firmware built in the pinned
-`espressif/idf:v5.5.6` container through `tools/ci_build.sh` (the same script runs locally with
+`espressif/idf:v6.1.1` container through `tools/ci_build.sh` (the same script runs locally with
 Docker), with the size check, a size report and the binaries as an artifact.
 
 **Hardware:** what only a real board can show is tracked in docs/HARDWARE_TEST_CHECKLIST.md.

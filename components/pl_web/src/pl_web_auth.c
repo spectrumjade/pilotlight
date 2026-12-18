@@ -16,19 +16,19 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
-#include "mbedtls/md.h"
-#include "mbedtls/pkcs5.h"
 #include "nvs.h"
 #include "pl_password.h"
+#include "pl_pbkdf2.h"
 #include "pl_ratelimit.h"
 #include "pl_web.h"
 #include "pl_web_internal.h"
+#include "sha/sha_core.h"
 
 static const char *TAG = "pl_web";
 
 #define NS          "pl_sys"
 #define KEY         "auth"
-#define ITERATIONS  10000          /* a login takes ~0.65 s on the ESP32-S3 */
+#define ITERATIONS  10000          /* ~90 ms on the ESP32-S3 (pl_pbkdf2) */
 #define PW_MIN      10
 #define PW_MAX      64
 #define SETUP_TTL_S 3600           /* since the token was last given out */
@@ -56,12 +56,23 @@ static void unlock(void) { xSemaphoreGive(s_lock); }
 
 static void fill_random(void *buf, size_t len) { esp_fill_random(buf, len); }
 
-static bool derive(const char *pw, const uint8_t salt[16], uint32_t iters, uint8_t out[32]) {
+/* The SHA peripheral. The lock is the one TLS takes for SHA and AES. */
+static void sha_acquire(void) {
+    esp_sha_acquire_hardware();
+    esp_sha_set_mode(SHA2_256);
+}
+
+static void sha_block(uint8_t *state, const uint8_t *data, bool first) {
+    if (!first) esp_sha_write_digest_state(SHA2_256, state);
+    esp_sha_block(SHA2_256, data, first);
+    esp_sha_read_digest_state(SHA2_256, state);
+}
+
+static void derive(const char *pw, const uint8_t salt[16], uint32_t iters, uint8_t out[32]) {
+    static const pl_sha256_hw_t hw = { sha_acquire, esp_sha_release_hardware, sha_block };
     int64_t t0 = esp_timer_get_time();
-    int rc = mbedtls_pkcs5_pbkdf2_hmac_ext(MBEDTLS_MD_SHA256, (const unsigned char *)pw, strlen(pw), salt, 16,
-                                           iters, 32, out);
+    pl_pbkdf2_sha256(&hw, pw, strlen(pw), salt, 16, iters, out);
     ESP_LOGD(TAG, "PBKDF2 (%lu iterations): %lld ms", (unsigned long)iters, (esp_timer_get_time() - t0) / 1000);
-    return rc == 0;
 }
 
 static esp_err_t store(const auth_rec_t *rec) {
@@ -79,7 +90,7 @@ static esp_err_t store(const auth_rec_t *rec) {
 static esp_err_t set_locked(const char *pw, bool generated) {
     auth_rec_t rec = { .version = 1, .generated = generated, .iterations = ITERATIONS };
     esp_fill_random(rec.salt, sizeof(rec.salt));
-    if (!derive(pw, rec.salt, rec.iterations, rec.hash)) return ESP_FAIL;
+    derive(pw, rec.salt, rec.iterations, rec.hash);
     esp_err_t err = store(&rec);
     if (err == ESP_OK) {
         s_rec = rec;
@@ -153,11 +164,11 @@ bool pl_web_password_verify(const char *pw) {
     auth_rec_t rec = s_rec;
     unlock();
     uint8_t h[32];
-    bool ok = derive(pw, rec.salt, rec.iterations, h);
+    derive(pw, rec.salt, rec.iterations, h);
     uint8_t d = 0;
     for (int i = 0; i < 32; i++) d |= h[i] ^ rec.hash[i];
     memset(h, 0, sizeof(h));
-    return ok && d == 0;
+    return d == 0;
 }
 
 static bool acceptable(const char *pw) {

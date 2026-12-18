@@ -16,7 +16,7 @@ concurrency:
 
 env:
   # Pinned ESP-IDF release (docs/DESIGN.md section 1). Change here and in docs/BUILDING.md together.
-  IDF_VERSION: v5.5.6
+  IDF_VERSION: v6.1.1
 
 jobs:
   host-tests:
@@ -37,7 +37,7 @@ jobs:
         run: python3 -m unittest discover -s test/tools
 
   firmware:
-    name: Firmware (esp32s3, ESP-IDF v5.5.6)
+    name: Firmware (esp32s3, ESP-IDF v6.1.1)
     # Runs on the plain runner and starts the IDF image itself, rather than with
     # `container:`: the image is pulled after we have made room for it. With
     # `container:` the runner's 72 GB disk was full (169 MB free) before the

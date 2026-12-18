@@ -1,6 +1,6 @@
 # Building
 
-Requires ESP-IDF **v5.5.6**.
+Requires ESP-IDF **v6.1.1**.
 
 ```sh
 git clone --recurse-submodules https://github.com/spectrumjade/pilotlight
@@ -15,7 +15,7 @@ No credentials are compiled into the firmware; everything is set at runtime. Don
 which is git-ignored and applied when `sdkconfig` is created (run `idf.py fullclean` after editing
 it).
 
-To build exactly as CI does (pinned `espressif/idf:v5.5.6` container, needs Docker):
+To build exactly as CI does (pinned `espressif/idf:v6.1.1` container, needs Docker):
 
 ```sh
 tools/ci_build.sh
@@ -24,11 +24,11 @@ tools/ci_build.sh
 ## Flashing a release without the install page
 
 Unpack the `-usb.zip` of a [release](https://github.com/spectrumjade/pilotlight/releases) and run in that
-folder:
+folder (esptool 5 or newer):
 
 ```sh
-esptool --chip esp32s3 erase_flash                # only to erase the settings too
-esptool --chip esp32s3 write_flash @flash_args
+esptool --chip esp32s3 erase-flash                # only to erase the settings too
+esptool --chip esp32s3 write-flash @flash_args
 ```
 
 ## Setting up from the serial console

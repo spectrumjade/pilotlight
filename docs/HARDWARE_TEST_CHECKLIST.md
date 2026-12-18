@@ -25,6 +25,10 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [ ] A 16 MB board (N16R8).
 - [ ] Holding BOOT while pressing RESET still enters the ROM download mode.
 - [ ] No brownout or watchdog messages during 10 minutes of running.
+- [x] ESP-IDF 6.1.1 image started by a 5.5.6 bootloader in the other slot, rollback armed: settings and Tailscale login kept, confirmed itself.
+- [x] The same update over the network on two boards, one of them from release 0.3.0 (ESP-IDF 5.5.6).
+- [ ] A rollback from an ESP-IDF 6.1.1 image to a 5.5.6 one.
+- [x] WireGuard public key whose bytes 8-11 are no valid address (forced in a test build): crashes on ESP-IDF 6.1.1 without `CONFIG_ESP_NETIF_BRIDGE_EN`, connects with it.
 - [ ] 24 h soak: no restarts, internal heap minimum (`status`) stable.
 - [x] `/api/status` polled flat out for 9 minutes (9,500 requests): no restart (609516d). Repeat after changes to `pl_ota` or anything that maps flash.
 - [ ] Watch for: twice, right after flashing or a quick USB reset, the board's USB serial stopped answering (even esptool couldn't reset it) while the firmware kept running; unplugging fixed it, and repeating the same steps didn't reproduce it. Likely the host's USB link to the S3's USB Serial/JTAG; investigate if it recurs.
@@ -96,7 +100,7 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [ ] Logs page shows local times, also for lines from before the clock was set; the download is in UTC.
 - [x] `time.ntp_server` set to a LAN server (from the console) takes effect without a restart; cleared again goes back to the public ones. A server that doesn't answer is harmless.
 - [ ] Still synced after a day (Status: under an hour ago), and within seconds of a WiFi outage ending.
-- [x] Stack headroom of `tiT` (lwIP, runs SNTP) with the console `status` command: 2048 B.
+- [x] Stack headroom of `tcpip` (lwIP, runs SNTP) with the console `status` command: ~2200 B with the rescue AP on.
 
 ## Forwarding guard
 
@@ -110,7 +114,9 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [x] Reachable on the LAN address, the tailnet IPv4 and IPv6 addresses, `<hostname>.local` (mDNS, from a Mac) and the MagicDNS name over the tailnet.
 - [x] Host check: a foreign or rebinding-style name (`deadbeef.cafe`) and another tailnet's name get 421; the hostname, `<hostname>.local`, the full MagicDNS name (any case, trailing dot) and its first label work; the LAN IP as Host on a tailnet connection gets 421.
 - [x] CSRF: POST without `X-PilotLight`, or with `text/plain`, gets 403.
-- [x] Sessions: wrong password 401; login ~0.65 s; logout ends the session; a restart logs everyone out.
+- [x] Sessions: wrong password 401; logout ends the session; a restart logs everyone out.
+- [x] Password hashing on the SHA peripheral: 90 ms, same hash as Python's `hashlib` and the mbedTLS versions; a wrong password is refused in about 110 ms.
+- [ ] Login with a password stored by a build that still used mbedTLS's PBKDF2.
 - [x] Rate limit: the 7th wrong login gets 429 with `Retry-After`; the right password is refused while locked.
 - [x] `web.lan` off: LAN connections are closed before any HTTP; tailnet still works. Both off: 422.
 - [x] The admin password never reaches the log ring; `password reset` prints a new one and ends sessions.
@@ -179,7 +185,7 @@ Timings shortened for the tests (revert window and ladder at their minimums), th
 - [x] One-time password link: reported over Improv only while the password is a generated one, logs in, works once; wrong tokens get 403; token and password stay out of the log. (Generated state forced by a test build.)
 - [x] After a wipe from the install page: WiFi in the dialog, then *Visit Device* asks for an admin password and logs in.
 - [x] Right after an update without erase, the ESP Web Tools menu shows *Visit Device* and *Change Wi-Fi* without a refresh once WiFi is up.
-- [ ] Release `-usb.zip` with `esptool write_flash @flash_args`: settings kept.
+- [ ] Release `-usb.zip` with `esptool write-flash @flash_args` (esptool 5): settings kept.
 - [ ] After WiFi is set over Improv, the setup AP turns off about a minute after WiFi connects without a restart (it used to stay on until Tailscale connected).
 - [ ] BOOT held 5 s → rescue AP (LED 4 Hz from 5 s); 15 s → factory reset (10 Hz from 15 s); a short press does nothing.
 - [ ] LED patterns by eye: heartbeat when connected, 1 Hz while connecting, double blink without WiFi settings, triple blink when a login is needed, 4 Hz with the rescue AP on; `device.led = false` turns off the heartbeat and connecting blink.

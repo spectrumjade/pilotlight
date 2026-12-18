@@ -13,6 +13,7 @@ idf_component_register(
          "src/pl_session.c"
          "src/pl_logring.c"
          "src/pl_password.c"
+         "src/pl_pbkdf2.c"
          "src/pl_appimg.c"
          "src/pl_ladder.c"
          "src/pl_led.c"
@@ -21,5 +22,5 @@ idf_component_register(
          "src/pl_clock.c"
          "src/pl_netbrowse.c"
     INCLUDE_DIRS "include"
-    REQUIRES json microlink
+    REQUIRES microlink
 )
