@@ -1,8 +1,8 @@
 // Pilot Light admin UI: Preact components written with htm, no build step.
 // Talks to the REST API in docs/DESIGN.md 6.3. The session token lives in
 // sessionStorage; every request carries X-PilotLight: 1 (CSRF rule).
-import { h, render } from './vendor/preact.mjs';
-import { useState, useEffect, useRef, useCallback } from './vendor/hooks.mjs';
+import { h, render, createContext } from './vendor/preact.mjs';
+import { useState, useEffect, useRef, useCallback, useContext } from './vendor/hooks.mjs';
 import htm from './vendor/htm.mjs';
 
 const html = htm.bind(h);
@@ -126,8 +126,13 @@ const Check = ({ checked, onChange, children, help }) => html`
     <span>${children}${help && html`<div class="help">${help}</div>`}</span>
   </label>`;
 
+// The status poll, shared by the pages. status.seq numbers the polls in the order
+// they started; pollNow() starts one at once and returns the seq it will carry.
+const StatusCtx = createContext({ status: null, pollNow: () => Infinity });
+
 // Load the settings once; save(patch) sends a merge-patch.
 function useSettings() {
+  const { status, pollNow } = useContext(StatusCtx);
   const [settings, setSettings] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [errors, setErrors] = useState({});
@@ -143,6 +148,8 @@ function useSettings() {
     setResult(null);
     try {
       const r = await api('PATCH', '/api/settings', patch);
+      // On trial: follow it in the status poll, from a poll started after the change.
+      if (r.revert_in_s) r.trial = { from: pollNow(), uptime: status ? status.device.uptime_s : 0 };
       setResult(r);
       reload();
       // A web-access change is kept only if a request still gets through
@@ -157,31 +164,51 @@ function useSettings() {
       setBusy(false);
     }
   };
+  // The trial is over once a later poll shows nothing pending: kept, or undone
+  // (the device restarts with the old settings, so its uptime starts again).
+  useEffect(() => {
+    const t = result && result.trial;
+    if (!t || t.over || !status || status.seq < t.from || !status.recovery || status.recovery.pending) return;
+    const undone = status.device.uptime_s < t.uptime;
+    setResult({ ...result, trial: { ...t, over: undone ? 'undone' : 'kept', event: status.recovery.last_event } });
+    if (undone) reload();
+  }, [status, result]);
+  // A success message has done its job after a few seconds.
+  useEffect(() => {
+    if (!result || (result.trial && result.trial.over !== 'kept')) return;
+    const timer = setTimeout(() => setResult(null), 8000);
+    return () => clearTimeout(timer);
+  }, [result]);
   return { settings, loadError, errors, result, busy, save };
 }
 
 function SaveBar({ busy, result, errors, extra }) {
   const general = errors[''] || (Object.keys(errors).length ? 'Some fields need fixing; see the messages above.' : null);
-  let done = null;
+  let done = null, bad = null;
   if (result) {
     const c = result.changes || [];
-    done = !result.applied ? 'Nothing changed.'
-      : c.includes('wifi') ? 'Saved. WiFi is reconnecting; this page may lose contact for a few seconds.'
-      : c.includes('tailscale') ? 'Saved. Tailscale is restarting with the new settings.'
-      : 'Saved and applied.';
-    if (result.revert_in_s) {
-      done += result.needs_confirm && !c.includes('wifi') && !c.includes('tailscale')
-        ? ` It's undone in ${result.revert_in_s} s if this page can't reach the device any more.`
-        : ` It's undone in ${result.revert_in_s} s unless Tailscale reconnects.`;
-    }
+    const t = result.trial;
+    const connect = c.includes('wifi') || c.includes('tailscale');
+    // While a change is on trial, the note at the top of the page has the countdown.
+    if (!result.applied) done = 'Nothing changed.';
+    else if (t && t.over === 'undone') bad = t.event || 'The device restarted before the change was kept; see Recovery.';
+    else if (t && t.over === 'kept') done = connect ? 'Saved. Tailscale reconnected with the new settings.' : 'Saved.';
+    else if (c.includes('wifi')) done = 'Saved. WiFi is reconnecting; this page may lose contact for a few seconds.';
+    else if (c.includes('tailscale')) done = 'Saved. Tailscale is restarting with the new settings…';
+    else if (t) done = 'Saved. Checking that this page still reaches the device…';
+    else done = 'Saved and applied.';
   }
+  const err = general || bad;
   return html`<div class="actions">
     <button class="primary" type="submit" disabled=${busy}>${busy ? 'Saving…' : 'Save'}</button>
     ${extra}
-    ${general && html`<span class="err">${general}</span>`}
-    ${!general && done && html`<span class="saved">${done}</span>`}
+    ${err && html`<span class="err">${err}</span>`}
+    ${!err && done && html`<span class="saved">${done}</span>`}
   </div>`;
 }
+
+// In an empty secret field whose value is saved on the device.
+const SAVED_SECRET = '•••••••• (saved; leave empty to keep it)';
 
 const Loading = ({ error }) => error ? html`<p class="note bad">${error}</p>` : html`<p class="muted">Loading…</p>`;
 
@@ -428,7 +455,7 @@ function DevicePage() {
       <//>
       <${Field} label="Time server (NTP)" error=${s.errors['time.ntp_server']}
         help="Optional. Leave empty to use public servers (Cloudflare, Google). Set one if your network blocks them.">
-        <input type="text" value=${ntp} onInput=${(e) => setNtp(e.target.value)} autocapitalize="off" spellcheck="false"/>
+        <input type="text" value=${ntp} placeholder="Public servers (Cloudflare, Google)" onInput=${(e) => setNtp(e.target.value)} autocapitalize="off" spellcheck="false"/>
       <//>
       <${SaveBar} ...${s}/>
     </form>`;
@@ -495,9 +522,9 @@ function WifiPage() {
         <${Field} label="Network name (SSID)" error=${s.errors[`wifi.networks[${i}].ssid`]}>
           <input type="text" value=${n.ssid} onInput=${(e) => setNet(i, { ssid: e.target.value })}/>
         <//>
-        ${!n.open && html`<${Field} label="Password" error=${s.errors[`wifi.networks[${i}].password`]}
-          help=${n.saved && n.ssid === n.origSsid ? 'Saved. Leave empty to keep it.' : null}>
-          <input type="password" autocomplete="new-password" value=${n.pw} onInput=${(e) => setNet(i, { pw: e.target.value })}/>
+        ${!n.open && html`<${Field} label="Password" error=${s.errors[`wifi.networks[${i}].password`]}>
+          <input type="password" autocomplete="new-password" value=${n.pw} onInput=${(e) => setNet(i, { pw: e.target.value })}
+            placeholder=${n.saved && n.ssid === n.origSsid ? SAVED_SECRET : ''}/>
         <//>`}
         <div class="row">
           <${Check} checked=${n.open} onChange=${(v) => setNet(i, { open: v, pw: '' })}>Open network (no password)<//>
@@ -532,7 +559,7 @@ function WifiPage() {
 function SecretField({ label, set, value, onChange, cleared, onClear, error, help }) {
   return html`<${Field} label=${label} error=${error} help=${help}>
       <input type="password" autocomplete="off" value=${value} disabled=${cleared}
-        placeholder=${set && !cleared ? 'Saved. Leave empty to keep it.' : ''} onInput=${(e) => onChange(e.target.value)}/>
+        placeholder=${set && !cleared ? SAVED_SECRET : ''} onInput=${(e) => onChange(e.target.value)}/>
     <//>
     ${set && html`<${Check} checked=${cleared} onChange=${onClear}>Remove the saved key<//>`}`;
 }
@@ -565,7 +592,7 @@ function TailscalePage() {
 
       <h2>Control server</h2>
       <${Field} label="Server" error=${s.errors['tailscale.ctrl_host']} help="Empty for Tailscale. For Headscale, its hostname, e.g. headscale.example.com.">
-        <input type="text" value=${t.ctrl_host} onInput=${(e) => set('ctrl_host')(e.target.value.trim())}/>
+        <input type="text" value=${t.ctrl_host} placeholder="controlplane.tailscale.com" autocapitalize="off" spellcheck="false" onInput=${(e) => set('ctrl_host')(e.target.value.trim())}/>
       <//>
       ${custom && html`<${Field} label="Server key" error=${s.errors['tailscale.ctrl_noise_key']}
         help="The server's Noise public key: 64 hex characters (a mkey: prefix is fine).">
@@ -860,7 +887,7 @@ function PingPage() {
   };
   return html`<h1>Ping</h1>
     <p class="lede">Sent from the device: a tailnet address tests the tunnel, a LAN or internet address tests the network.</p>
-    <form onSubmit=${submit} class="row">
+    <form onSubmit=${submit} class="row inline">
       <div class="grow"><${Field} label="Address or name"><input type="text" value=${f.host} onInput=${(e) => setF({ ...f, host: e.target.value })}/><//></div>
       <div style="width:6rem"><${Field} label="Count"><input type="number" min="1" max="10" value=${f.count} onInput=${(e) => setF({ ...f, count: e.target.value })}/><//></div>
       <button class="primary" disabled=${busy || !f.host.trim()}>${busy ? 'Pinging…' : 'Ping'}</button>
@@ -884,7 +911,7 @@ function TcpPage() {
   };
   return html`<h1>TCP connection test</h1>
     <p class="lede">Opens a connection from the device to check that a service is reachable.</p>
-    <form onSubmit=${submit} class="row">
+    <form onSubmit=${submit} class="row inline">
       <div class="grow"><${Field} label="Address or name"><input type="text" value=${f.host} onInput=${(e) => setF({ ...f, host: e.target.value })}/><//></div>
       <div style="width:6rem"><${Field} label="Port"><input type="number" min="1" max="65535" value=${f.port} onInput=${(e) => setF({ ...f, port: e.target.value })}/><//></div>
       <div style="width:8rem"><${Field} label="Timeout (ms)"><input type="number" min="100" max="10000" value=${f.timeout} onInput=${(e) => setF({ ...f, timeout: e.target.value })}/><//></div>
@@ -1151,7 +1178,7 @@ function SystemPage({ onLogout }) {
     <h2>Factory reset</h2>
     <p class="muted">Erases every setting, the admin password and the device's Tailscale identity. It disappears
       from the network until it is set up again, and must be removed and re-added in the Tailscale admin console.</p>
-    <form onSubmit=${reset} class="row">
+    <form onSubmit=${reset} class="row inline">
       <div class="grow"><${Field} label='Type "factory-reset" to confirm'><input type="text" value=${confirm} onInput=${(e) => setConfirm(e.target.value)}/><//></div>
       <button class="danger" disabled=${confirm !== 'factory-reset'}>Erase everything</button>
     </form>
@@ -1280,20 +1307,30 @@ function App() {
     if (a && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = a.offsetLeft - nav.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2;
   }, [route, authed]);
 
+  const pollNow = useRef(() => Infinity);
   useEffect(() => {
     if (!authed) return;
-    let stop = false, timer;
+    let stop = false, timer, seq = 0, busy = false, again = false;
     const poll = async () => {
+      busy = true;
+      const n = ++seq;
       try {
         const s = await api('GET', '/api/status');
-        if (!stop) { setStatus(s); setStatusErr(null); }
+        if (!stop) { setStatus({ ...s, seq: n }); setStatusErr(null); }
       } catch (e) {
         if (!stop && e.status !== 401) setStatusErr(e.message);
       }
-      if (!stop) timer = setTimeout(poll, 2000);
+      busy = false;
+      if (!stop) timer = setTimeout(poll, again ? 0 : 2000);
+      again = false;
+    };
+    pollNow.current = () => {
+      if (busy) again = true;
+      else { clearTimeout(timer); poll(); return seq; }
+      return seq + 1;
     };
     poll();
-    return () => { stop = true; clearTimeout(timer); };
+    return () => { stop = true; clearTimeout(timer); pollNow.current = () => Infinity; };
   }, [authed]);
 
   if (setup) return html`<${Setup}/>`;
@@ -1327,7 +1364,7 @@ function App() {
   };
   const page = pages[route] || pages.status;
   const lit = status ? flameState(status.tailscale, status.uplink && status.uplink.up) : 'out';
-  return html`<div class="shell">
+  return html`<${StatusCtx.Provider} value=${{ status, pollNow: () => pollNow.current() }}><div class="shell">
     <aside class="side">
       <div class="brand"><${Flame} state=${lit}/><div>Pilot Light
         ${status && html`<div class="host">${status.device.hostname}</div>`}</div></div>
@@ -1337,7 +1374,7 @@ function App() {
     </aside>
     <main key=${route}><${TrialBanner} rc=${status && status.recovery}/>${route !== 'status' && status && status.tailscale.login_url
       && html`<p class="note warn">Tailscale is waiting for you to log in: <a href="#/status">see Status</a>.</p>`}${route !== 'status' && statusErr && html`<p class="note warn">${statusErr}</p>`}${page()}</main>
-  </div>`;
+  </div><//>`;
 }
 
 document.getElementById('app').textContent = '';

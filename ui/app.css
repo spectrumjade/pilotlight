@@ -112,6 +112,11 @@ input.bad, textarea.bad, select.bad { border-color: var(--bad); }
 .check input { margin-top: .3rem; }
 .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
 .row > .grow { flex: 1 1 12rem; align-self: flex-start; }
+/* a one-line form: the button lines up with the inputs, not their labels */
+form.row.inline { align-items: flex-end; margin-bottom: 1rem; }
+form.row.inline > .grow { align-self: auto; }
+form.row.inline .field { margin-bottom: 0; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
 button {
   font: inherit; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel);
   color: var(--ink); padding: .45rem .9rem; cursor: pointer;

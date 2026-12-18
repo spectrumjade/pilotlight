@@ -123,6 +123,7 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [x] API: status, settings (redacted), PATCH (no-op, 422 with field path, live change), export with and without secrets, import of an unchanged export, logs, WiFi scan (tailnet stays up), ping, TCP test, coredump info.
 - [x] UI in Chrome on macOS (dark scheme): login, Status (flame lit / flickering), WiFi, Logs.
 - [ ] Every settings page saves and shows field errors from a 422.
+- [ ] Tailscale settings saved twice in a row without reloading: each time the trial note appears at the top, the message by Save turns into "Tailscale reconnected" when the note goes, then fades.
 - [x] Phone browser: the layout fits the screen (checked on a phone).
 - [ ] Phone browser: tapping a text field doesn't zoom the page in (fields are 16 px on narrow screens; pinch zoom stays available on purpose, for accessibility).
 - [ ] Light colour scheme.
