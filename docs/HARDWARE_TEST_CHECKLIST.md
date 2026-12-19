@@ -41,7 +41,7 @@ commit that added Ethernet.
 
 - [x] Recognised at start: `W5500 Ethernet found`, `Board: Waveshare ESP32-S3-ETH`; the NeoPixel on GPIO21 shows the setup pattern (blue, 4 Hz).
 - [x] Generic dev board with the same image: `Board: ESP32-S3`, no Ethernet lines, settings kept (WiFi, subnet route, exit node), Tailscale reconnects; free internal heap with Tailscale connected 66 KB (69 KB before the change: the DMA code the W5500 needs).
-- [ ] Generic dev board's LED by eye with this image (heartbeat when connected).
+- [x] LEDs by eye with this image: the Waveshare's NeoPixel and the generic dev board's give the green heartbeat when connected.
 - [ ] XIAO ESP32-S3 with this image (GPIO9 is on its header): not recognised as an Ethernet board; LEDs as before.
 - [x] No cable: the driver starts without errors; `status` shows `ethernet down`.
 - [x] Cable: link 100 Mbit/s full duplex, DHCP address, IPv6 (link-local, ULA, SLAAC); ping, the web UI, `<hostname>.local` and the announced `_http._tcp` service all work over Ethernet.
