@@ -38,6 +38,8 @@ void pl_settings_defaults(pl_settings_t *s, const char *hostname) {
     snprintf(s->wifi.country, sizeof(s->wifi.country), "01");
     s->wifi.tx_power_dbm = 0;
 
+    s->ethernet.enabled = true;
+
     s->tailscale.ctrl_transport = PL_CTRL_TRANSPORT_AUTO;
     s->tailscale.max_peers = 64;
     s->tailscale.port_mapping = true;
@@ -145,6 +147,11 @@ cJSON *pl_settings_to_json(const pl_settings_t *s, bool include_secrets) {
             }
         }
         add(rt, "exit_node", cJSON_CreateBool(s->routing.exit_node), &ok);
+    }
+
+    cJSON *eth = obj(root, "ethernet", &ok);
+    if (eth) {
+        add(eth, "enabled", cJSON_CreateBool(s->ethernet.enabled), &ok);
     }
 
     cJSON *web = obj(root, "web", &ok);
@@ -360,10 +367,11 @@ static void get_str_array(jctx_t *c, const cJSON *o, const char *path, const cha
     *count = (uint8_t)n;
 }
 
-static const char *const ROOT_KEYS[] = { "v", "device", "wifi", "tailscale", "routing", "web", "recovery", "ota",
-                                         "time", NULL };
+static const char *const ROOT_KEYS[] = { "v", "device", "wifi", "ethernet", "tailscale", "routing", "web",
+                                         "recovery", "ota", "time", NULL };
 static const char *const DEVICE_KEYS[] = { "hostname", "led", "log_level", NULL };
 static const char *const WIFI_KEYS[] = { "networks", "country", "tx_power_dbm", NULL };
+static const char *const ETH_KEYS[] = { "enabled", NULL };
 static const char *const NET_KEYS[] = { "ssid", "password", "hidden", NULL };
 static const char *const TS_KEYS[] = { "auth_key", "ctrl_host", "ctrl_noise_key", "ctrl_transport",
                                        "streaming_map_fetch", "port_mapping", "derp_region", "max_peers",
@@ -461,6 +469,10 @@ bool pl_settings_from_json(const cJSON *doc, const pl_settings_t *defaults, bool
         get_str_array(c, o, "routing", "subnet_routes", &out->routing.subnet_routes[0][0],
                       PL_ROUTE_STR_MAX, PL_ROUTES_MAX, &out->routing.count);
         get_bool(c, o, "routing", "exit_node", &out->routing.exit_node);
+    }
+    if ((o = get_section(c, doc, "ethernet"))) {
+        check_keys(c, o, "ethernet", ETH_KEYS);
+        get_bool(c, o, "ethernet", "enabled", &out->ethernet.enabled);
     }
     if ((o = get_section(c, doc, "web"))) {
         check_keys(c, o, "web", WEB_KEYS);
@@ -837,6 +849,7 @@ unsigned pl_settings_diff(const pl_settings_t *a, const pl_settings_t *b) {
         { "device.led",               PL_CHANGE_LIVE },
         { "device.log_level",         PL_CHANGE_LIVE },
         { "wifi",                     PL_CHANGE_UPLINK },
+        { "ethernet",                 PL_CHANGE_ETH },
         { "tailscale",                PL_CHANGE_TS },
         { "tailscale.ctrl_host",      PL_CHANGE_TS_CTRL },
         { "tailscale.ctrl_noise_key", PL_CHANGE_TS_CTRL },
@@ -851,7 +864,7 @@ unsigned pl_settings_diff(const pl_settings_t *a, const pl_settings_t *b) {
     if (!ja || !jb) {
         /* Out of memory: claim everything changed, the safe answer. */
         bits = PL_CHANGE_LIVE | PL_CHANGE_TS | PL_CHANGE_TS_CTRL | PL_CHANGE_UPLINK |
-               PL_CHANGE_HOSTNAME | PL_CHANGE_WEB;
+               PL_CHANGE_HOSTNAME | PL_CHANGE_WEB | PL_CHANGE_ETH;
     } else {
         for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
             if (json_path_differs(ja, jb, map[i].path)) bits |= map[i].bits;
@@ -860,4 +873,8 @@ unsigned pl_settings_diff(const pl_settings_t *a, const pl_settings_t *b) {
     cJSON_Delete(ja);
     cJSON_Delete(jb);
     return bits;
+}
+
+bool pl_settings_has_uplink(const pl_settings_t *s, bool eth_present) {
+    return s->wifi.count > 0 || (eth_present && s->ethernet.enabled);
 }

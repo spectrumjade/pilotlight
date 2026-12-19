@@ -270,7 +270,7 @@ void pl_recovery_boot(bool nvs_ok) {
             pl_settings_get(s);
             in.lkg_after = s->recovery.lkg_after_failed_boots;
             in.rescue_after = s->recovery.rescue_after_failed_boots;
-            in.provisioned = s->wifi.count > 0;
+            in.provisioned = pl_settings_provisioned_by(s);
             save_kr(s);
             memset(s, 0, sizeof(*s));
             free(s);
@@ -348,7 +348,7 @@ static esp_err_t apply_next(const pl_settings_t *next, unsigned bits, pl_apply_s
     if (!cur) return ESP_ERR_NO_MEM;
     pl_settings_get(cur);
     unsigned need = 0;
-    if (src == PL_APPLY_REMOTE && !s_safe && cur->wifi.count > 0) need = pl_revert_need_for(bits);
+    if (src == PL_APPLY_REMOTE && !s_safe && pl_settings_provisioned_by(cur)) need = pl_revert_need_for(bits);
     if (need && pl_revert_active(&s_rev)) {
         free(cur);
         return ESP_ERR_INVALID_STATE;
@@ -360,6 +360,12 @@ static esp_err_t apply_next(const pl_settings_t *next, unsigned bits, pl_apply_s
         pend_clear();
     }
     uint32_t window = next->recovery.revert_window_s;
+    /* Before applying: does the change leave the uplink in use alone? (The
+     * WiFi settings while on Ethernet, or Ethernet while on WiFi.) */
+    pl_uplink_t *act = pl_uplink_active();
+    bool on_eth = act && strcmp(act->name, "ethernet") == 0;
+    bool spares = act && !(bits & (PL_CHANGE_TS | PL_CHANGE_WEB)) &&
+                  !((bits & PL_CHANGE_UPLINK) && !on_eth) && !((bits & PL_CHANGE_ETH) && on_eth);
     esp_err_t err = ESP_OK;
     if (need) {
         /* order matters: a crash at any point leaves something recoverable */
@@ -370,6 +376,7 @@ static esp_err_t apply_next(const pl_settings_t *next, unsigned bits, pl_apply_s
     if (err != ESP_OK && need) pend_clear();
     if (err == ESP_OK && need) {
         pl_revert_start(&s_rev, need, now_s(), window);
+        s_rev.spares_active = spares;
         s_rev_saved_at = now_s();
         res->revert_in_s = window;
         res->needs_confirm = (need & PL_REVERT_NEED_CONFIRM) != 0;
@@ -511,12 +518,13 @@ esp_err_t pl_recovery_rescue_ap(bool on) {
 }
 
 /* Lock held. */
-static void ap_step(bool provisioned, uint32_t connected_for, uint32_t uplink_for, uint32_t now) {
+static void ap_step(bool provisioned, bool has_wifi, uint32_t connected_for, uint32_t uplink_for,
+                    uint32_t no_uplink_for, uint32_t now) {
     pl_ap_reason_t want = PL_AP_OFF;
     s_ap_off_in = 0;
     if (s_safe) {
         want = PL_AP_LADDER;
-    } else if (!provisioned) {
+    } else if (pl_setup_ap_wanted(provisioned, has_wifi, no_uplink_for)) {
         want = PL_AP_PROVISIONING;
     } else if (s_ap_ladder || s_ap_reason == PL_AP_PROVISIONING) {
         bool setup = s_ap_reason == PL_AP_PROVISIONING;
@@ -587,8 +595,9 @@ static void recovery_task(void *arg) {
         vTaskDelete(NULL);
         return;
     }
-    uint32_t uplink_since = 0;
+    uint32_t uplink_since = 0, down_since = now_s();
     bool was_up = false;
+    const pl_uplink_t *was_active = NULL;
     s_web_checked_at = now_s();
     /* Deadlock backstop: this loop passes here every second (30 s watchdog). */
     esp_task_wdt_add(NULL);
@@ -597,9 +606,13 @@ static void recovery_task(void *arg) {
         uint32_t now = now_s();
         pl_settings_get(s);
         pl_ts_get_status(ts);
-        bool provisioned = s->wifi.count > 0;
-        bool up = pl_uplink_active() != NULL;
-        if (up && !was_up) uplink_since = now;
+        bool provisioned = pl_settings_provisioned_by(s);
+        bool has_wifi = s->wifi.count > 0;
+        const pl_uplink_t *active = pl_uplink_active();
+        bool up = active != NULL;
+        if (up && active != was_active) uplink_since = now;   /* came up, or another uplink took over */
+        if (!up && was_up) down_since = now;
+        was_active = active;
         was_up = up;
         bool connected = ts->running && ts->state == ML_STATE_CONNECTED;
         uint32_t connected_since = connected ? now - ts->connected_for_s : 0;
@@ -651,7 +664,8 @@ static void recovery_task(void *arg) {
             refresh_lkg_state();
         }
         uint32_t connected_for = connected ? (ts->connected_for_s ? ts->connected_for_s : 1) : 0;
-        ap_step(provisioned, connected_for, up ? now - uplink_since + 1 : 0, now);
+        ap_step(provisioned, has_wifi, connected_for, up ? now - uplink_since + 1 : 0, up ? 0 : now - down_since,
+                now);
         unlock();
 
         if (act & PL_LADDER_ML_RESTART) {

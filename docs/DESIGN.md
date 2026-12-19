@@ -16,8 +16,9 @@ on an interface it shouldn't answer on, (3) everything else.
 |---|---|
 | ESP-IDF | **v6.1.1**, pinned in CI (`espressif/idf:v6.1.1`). |
 | Board | Any ESP32-S3 with ≥ 8 MB flash and 8 MB **octal** PSRAM (modules …R8; Seeed XIAO ESP32-S3), one image for all. Octal or quad PSRAM is fixed at build time, so 2 MB (quad) boards would need a second image; on those the app only prints that the board isn't supported. Status LED: a plain one on **GPIO21, active-low** (XIAO) and NeoPixels on **GPIO48** and **GPIO38** (§9.5); BOOT button on **GPIO0** (a strapping pin, a normal input after reset). Console and Improv on the native USB Serial/JTAG port and on UART0, which many boards have on a second USB port. Boards are a Kconfig choice in `pl_board`. |
+| Ethernet boards | **Waveshare ESP32-S3-ETH** (16 MB flash, 8 MB octal PSRAM): a WIZnet **W5500** on SPI (MOSI 11, MISO 12, SCLK 13, CS 14, INT 10, RST 9) and a NeoPixel on GPIO21. Same image: at start `pl_board` first checks that nothing else drives those pins, then asks the chip for its version register (`0x04`, with a pull-down on MISO), and only then treats the board as this one. About 0.1 s on boards without it. |
 | MicroLink | Git submodule at `third_party/microlink`, pinned to the fork's `pilotlight` branch: upstream plus small, separately upstreamable patches (docs/MICROLINK.md). |
-| Other components | `espressif/mdns` from the component registry (`components/pl_uplink/idf_component.yml`, locked in `dependencies.lock`). |
+| Other components | `espressif/mdns` and `espressif/w5500` from the component registry (`components/pl_uplink/idf_component.yml`, locked in `dependencies.lock`). |
 | UI | Preact + htm, vendored as pinned single-file ES modules in `ui/vendor/` (versions and SHA-256s in `ui/vendor/VERSIONS`). No Node toolchain: `tools/pack_ui.py` gzips `ui/` into a C table at build time. |
 
 ## 2. Repository layout
@@ -34,11 +35,12 @@ components/
                           sessions, login rate limiter, password hashing helpers, log ring,
                           backoff, app-image header parser, boot decision + recovery ladder +
                           auto-revert, LED patterns + button holds, Improv framing,
-                          DNS-over-HTTP parsing, clock decisions, network browser list
-  pl_board/               board definitions, LED and button drivers
+                          DNS-over-HTTP parsing, clock decisions, network browser list,
+                          choice of uplink
+  pl_board/               board definitions, Ethernet board detection, LED and button drivers
   pl_settings/            NVS store (cur / lkg / prev / pend / revfrom), change events
-  pl_uplink/              uplink manager, WiFi station + rescue AP, forwarding guard, mDNS,
-                          network browser
+  pl_uplink/              uplink manager, Ethernet (W5500), WiFi station + rescue AP,
+                          forwarding guard, mDNS, network browser
   pl_ts/                  MicroLink manager task
   pl_exitdns/             DNS for clients using the device as their exit node
   pl_web/                 HTTP server, auth/sessions, REST API, embedded UI
@@ -67,6 +69,7 @@ runs. Everything ESP-specific is a thin shell around `pl_core`.
 | `main` | `main` | after start-up: LED pattern and BOOT button, every 50 ms |
 | `pl_ts` | `pl_ts` | the only caller of the MicroLink lifecycle; command queue, 1 Hz state poll |
 | `pl_wifi` | `pl_uplink` | WiFi station: scan, connect, backoff |
+| `w5500_tsk` | `espressif/w5500` | Ethernet frames in (only on boards with Ethernet, while it is on) |
 | `pl_recovery` | `pl_recovery` | 1 Hz: auto-revert, ladder, LKG promotion, rescue AP, web self-check |
 | `httpd` | `pl_web` | ESP-IDF HTTP server (one request at a time) |
 | `console` | `main` | serial console and Improv on USB Serial/JTAG |
@@ -81,22 +84,48 @@ Two `esp_event` bases on the default loop: `PL_SETTINGS_EVENT` (settings changed
 (post a command, set a flag); lifecycle work happens on the owning task, never in a callback.
 
 **Boot order** (`main/main.c`): log ring → banner → NVS → OTA state (`pl_ota_init`, so recovery
-knows about a rollback) → `pl_recovery_boot` (counts the boot and loads the settings it picks) →
-admin password → board → netif and event loop → console → `pl_ts` → clock → uplink → mDNS → exit-node DNS → web server →
+knows about a rollback) → board (LEDs, button, Ethernet detection: an Ethernet board counts as
+provisioned without WiFi) → `pl_recovery_boot` (counts the boot and loads the settings it picks) →
+admin password → netif and event loop → console → `pl_ts` → clock → uplink → mDNS → exit-node DNS → web server →
 OTA confirm watcher → recovery task → LED/button loop.
 
 ### 3.2 Uplinks
 
 `pl_uplink.h` defines a small interface (`start`, `stop`, `is_up` = link up and an IPv4 address,
 `get_netif`, `get_info`, `set_event_cb`). The uplink manager keeps a priority-ordered list,
-makes the best one that is up the default netif, and posts `UP` / `DOWN` / `ADDR_CHANGED`.
-`pl_ts` reacts: first `UP` → `microlink_init` + `start`; `ADDR_CHANGED` → `microlink_rebind()`;
-`DOWN` → nothing (MicroLink retries, and the recovery ladder covers long outages).
+makes the one it picks the default netif, and posts `UP` / `DOWN` / `ADDR_CHANGED` (the active
+uplink, or its address, changed). `pl_ts` reacts: first `UP` → `microlink_init` + `start`;
+`ADDR_CHANGED` → `microlink_rebind()`; `DOWN` → nothing (MicroLink retries, and the recovery
+ladder covers long outages).
 
-There is one implementation, the WiFi station. An Ethernet uplink would be another
-`pl_uplink_t` registered ahead of WiFi (marked `TODO(ethernet)` in `pl_uplink.h`); MicroLink
-finds "the LAN" by the default ifkeys `WIFI_STA_DEF` / `ETH_DEF`, so uplinks keep them, and the
-active uplink must stay the default netif (not the SoftAP).
+Two implementations: **Ethernet** (on boards that have it) ahead of the **WiFi station**. Both run
+at once; the other one stands by, connected. The first that is up is used, except that one coming
+back up waits 10 s (`PL_UPLINK_HOLD_MS`) before it replaces a working one of lower priority, so a
+cable plugged in or a switch restarting costs one switch, not several (`pl_core/pl_uplink_pick.c`).
+With nothing else up it is used at once; failover to WiFi is immediate. Up means link and DHCP
+address only, no reachability test. On the bench a pulled cable cost about 4.5 s of tailnet
+traffic (MicroLink rebinding to WiFi), plugging it back in none.
+
+- MicroLink finds "the LAN" by the default ifkeys `WIFI_STA_DEF` / `ETH_DEF`, so uplinks keep
+  them, and the active uplink must stay the default netif (not the SoftAP). Setting it by hand
+  also stops ESP-IDF from choosing one itself by `route_prio`.
+- **Same subnet:** both uplinks usually sit on the same LAN. lwIP sends to an on-link address over
+  the first matching interface in its list, newest first, so uplinks are started lowest priority
+  first and Ethernet's interface comes before WiFi's. Traffic to the LAN (and forwarded subnet
+  traffic) then leaves over Ethernet while it is up; replies to connections made to the WiFi address
+  still leave over WiFi (ESP-IDF's source-address hook).
+- **DNS servers follow the default netif** (`CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF`); otherwise
+  whichever uplink renewed its lease last would set them.
+
+**Ethernet:** the W5500's driver and interface are created the first time Ethernet is enabled;
+`ethernet.enabled = false` stops the driver (the interface goes down) and costs nothing at start.
+MAC address: the chip's Ethernet MAC (`ESP_MAC_ETH`, base + 3); the W5500 has none of its own. While
+on it costs about 9 KB of internal RAM (driver task, DMA buffers). Stopping it makes lwIP drop its
+IPv6 multicast filters, which the W5500 can't (it always passes IPv6 multicast): those error lines
+are held back for 2 s around a deliberate stop. The SPI driver's interrupt handler stays in flash
+(`CONFIG_SPI_MASTER_ISR_IN_IRAM=n`, about 7 KB of internal RAM on every board): the W5500 driver
+only uses polling transfers, so it never runs. A future SPI device driven by interrupts would need
+it back.
 
 **WiFi station:** up to 8 networks, tried in list order. A hidden SSID is connected to directly;
 visible ones only if a scan sees them. 30 s per attempt (association + DHCP). After every network
@@ -187,8 +216,8 @@ fallback: when the control server assigns a home region, that wins.
 ### 4.4 Interface hygiene
 
 - **IPv4 forwarding guard** (`pl_uplink/src/pl_fwd_guard.c`, an `LWIP_HOOK_IP4_INPUT` compiled into
-  lwIP via `ESP_IDF_LWIP_HOOK_FILENAME`). On the interfaces we own on the LAN side (WiFi station
-  and the rescue AP), an IPv4 packet is accepted only if it is addressed to that interface: its own
+  lwIP via `ESP_IDF_LWIP_HOOK_FILENAME`). On the interfaces we own on the LAN side (Ethernet, WiFi
+  station and the rescue AP), an IPv4 packet is accepted only if it is addressed to that interface: its own
   address, a broadcast or multicast address, or anything while the interface has no address yet
   (DHCP). Anything else is an attempt to route through the device, including to its tailnet
   address, and is dropped and counted (`device.forwarding_guard_drops` in `/api/status`). The
@@ -203,9 +232,10 @@ fallback: when the control server assigns a home region, that wins.
 
 ### 4.5 Names
 
-- **DHCP hostname** and **mDNS** on the WiFi station: `<hostname>.local`, and the web UI announced
-  as `_http._tcp` under the hostname while `web.lan` is on (`pl_uplink/src/pl_mdns.c`). Station
-  only, buffers in PSRAM; both follow hostname and web-access changes without a restart.
+- **DHCP hostname** and **mDNS** on Ethernet and the WiFi station: `<hostname>.local`, and the web
+  UI announced as `_http._tcp` under the hostname while `web.lan` is on (`pl_uplink/src/pl_mdns.c`).
+  Not on the rescue AP; buffers in PSRAM; both follow hostname and web-access changes without a
+  restart.
 - **MagicDNS**: the device's name in the tailnet comes from the control server (MicroLink
   `microlink_get_self_dns_name()`) and can differ from the hostname setting (e.g. `-1` added for a
   duplicate). The web Host check accepts it (§6.2) and Status shows it.
@@ -219,7 +249,7 @@ unless the tailnet has a global nameserver marked "Use with exit node".
 
 `pl_exitdns` is that service: TCP port 8053 on the tailnet IPv4 address only, and only while the
 device runs as an exit node. MicroLink advertises the port as the `peerapi4` service (fork patch).
-Queries go over UDP to the DNS servers the uplink got by DHCP, so names local to that network
+Queries go over UDP to the DNS servers the active uplink got by DHCP, so names local to that network
 resolve too: up to 3 tries in 4.5 s, alternating between two servers, then `504`, which the client
 reports as SERVFAIL. 6 connections at a time; further ones wait, and an idle one gives way.
 Truncated answers are passed on as they are (no retry over TCP).
@@ -233,8 +263,8 @@ port 53, which `autogroup:internet` includes; others get `403`. Counters are in 
 
 A client using the device as exit node (or as router for its LAN) can reach the LAN's other hosts,
 but not the device at its own LAN address. lwIP picks the interface for a reply by its source
-address (ESP-IDF's `ip4_route_src_hook`), so the answer leaves over WiFi toward the router instead
-of going back into the tunnel. Use the tailnet address or MagicDNS name.
+address (ESP-IDF's `ip4_route_src_hook`), so the answer leaves over the uplink toward the router
+instead of going back into the tunnel. Use the tailnet address or MagicDNS name.
 
 ### 4.8 Direct connections and NAT
 
@@ -270,7 +300,7 @@ apart: sent in bursts, many multicast queries never reach the network. Results a
 stay until the next scan or restart, in PSRAM: at most 128 hosts, 16 services each, 64 types; `truncated`
 says when a host or service didn't fit. The number of answers per type isn't limited.
 
-Only hosts on the uplink's own network segment show up, and multicast gets lost on WiFi, so a scan can
+Only hosts on the active uplink's network segment show up, and multicast gets lost on WiFi, so a scan can
 miss some, and two scans in a row differ (on a network with about 135 Matter entries, 51 to 97 devices).
 Names are whatever a device sends: invalid UTF-8, control and text-direction characters
 become `?`. The UI links web pages by address, since `.local` names don't resolve over the tailnet. TXT
@@ -320,6 +350,7 @@ defaults (unprovisioned).
                   { "ssid": "Home", "password": "<secret>", "hidden": false } ],
                 "country": "01",                        // ISO 3166 or "01" (worldwide)
                 "tx_power_dbm": 0 },                    // 0 = default, else 2–20
+  "ethernet": { "enabled": true },                     // only used on boards with Ethernet
   "tailscale":{ "auth_key": "<secret>",                // "" = interactive login
                 "ctrl_host": "",                        // "" = Tailscale
                 "ctrl_noise_key": "",                   // 64 hex, required iff ctrl_host set
@@ -369,6 +400,7 @@ Rules:
 | `LIVE` | `device.led`, `device.log_level`, `recovery.*`, `ota.*`, `time.*` | in place | none needed |
 | `TS` (+ `TS_CTRL`, `HOSTNAME`) | `tailscale.*`, `routing.*`, `device.hostname` | `pl_ts` reinit (+ drop peer cache; DHCP/mDNS name) | auto-revert unless Tailscale reconnects |
 | `UPLINK` | `wifi.*` | WiFi reconnect; `pl_ts` rebinds | auto-revert unless Tailscale reconnects |
+| `ETH` | `ethernet.*` | Ethernet started or stopped; the active uplink may change | auto-revert unless Tailscale reconnects |
 | `WEB` | `web.*` | next request; mDNS service | auto-revert unless confirmed over the web |
 
 Auto-revert (§8.1) applies to changes made over the web API. Changes from the serial console,
@@ -387,7 +419,7 @@ every request, since addresses and settings change during keep-alive:
 | Local address | Class | Allowed |
 |---|---|---|
 | tailnet IPv4 or IPv6 | `TAILNET` | when `web.tailnet` |
-| the active uplink's IPv4 or any of its IPv6 addresses | `LAN` | when `web.lan` |
+| the IPv4 or any IPv6 address of an uplink that is up (active or standing by) | `LAN` | when `web.lan` |
 | the rescue AP (192.168.4.1) | `RESCUE` | while the AP is on |
 | loopback | `LOOPBACK` | only `GET /api/health` (self-checks) |
 | anything else | — | never |
@@ -434,7 +466,7 @@ All JSON. Errors are `{"error": "..."}`, or `422 {"errors": [{path, message}]}` 
 |---|---|
 | `GET /api/health` | `{ok, ts_state, uptime}`; no session. On the rescue AP also `setup`, `provisioned`, `lan_ip`, `ssid`, `auth_url` for the setup page. |
 | `POST /api/login`, `POST /api/logout` | sessions |
-| `GET /api/status` | `device` (hostname, uptime, `time_ms` (UTC since 1970, null until the clock is set), `time_synced_ago_s`, reset reason, heap, forwarding-guard drops, connection class), `firmware` (§7.2), `tailscale` (state, `connected_for_s`, `not_connected_for_s` (while the uplink is up), IPv4/IPv6, `dns_name`, `login_url`, DERP region id/name/connected, advertised routes, `port_mapping` `{method, ip, port}` or null, `exit_dns` counters, peers `[{name, ip, online, direct}]`), `uplink` (SSID, BSSID, RSSI, channel, addresses), `recovery` (failed boots, boot settings, safe mode, pending trial, LKG state, last event, reboot countdown, rescue AP with SSID/password/clients) |
+| `GET /api/status` | `device` (hostname, `board`, `ethernet` (the board has it), uptime, `time_ms` (UTC since 1970, null until the clock is set), `time_synced_ago_s`, reset reason, heap, forwarding-guard drops, connection class), `firmware` (§7.2), `tailscale` (state, `connected_for_s`, `not_connected_for_s` (while the uplink is up), IPv4/IPv6, `dns_name`, `login_url`, DERP region id/name/connected, advertised routes, `port_mapping` `{method, ip, port}` or null, `exit_dns` counters, peers `[{name, ip, online, direct}]`), `uplink` (the active one, or WiFi when none is up: type, up, active, addresses; WiFi: SSID, BSSID, RSSI, channel; Ethernet: link, `mbps`, `full_duplex`, `mac`), `uplinks` (each of them, in priority order, the same fields), `recovery` (failed boots, boot settings, safe mode, pending trial, LKG state, last event, reboot countdown, rescue AP with SSID/password/clients) |
 | `GET /api/settings` | current settings, secrets redacted |
 | `PATCH /api/settings` | merge-patch → `{applied, changes, revert_in_s?, needs_confirm?}`; `409` while another change is on trial |
 | `POST /api/settings/confirm` | keep the change on trial now |
@@ -462,9 +494,9 @@ admin page.
 
 ### 6.4 UI
 
-A single page with hash routing: **Status · Settings (Device, WiFi, Tailscale, Routing, Web
-access, Recovery, Password, Backup) · Diagnostics (Network, Ping, TCP test, Logs, Crash report) ·
-Firmware · System**. It polls `/api/status` every 2 s. A banner on every page shows a change on
+A single page with hash routing: **Status · Settings (Device, WiFi, Ethernet (only on boards
+with it), Tailscale, Routing, Web access, Recovery, Password, Backup) · Diagnostics (Network, Ping, TCP test, Logs, Crash report) ·
+Firmware · System**. It polls `/api/status` every 2 s. Status shows each uplink, as in use or standing by. A banner on every page shows a change on
 trial with its countdown (*Keep it* / *Undo now*), and a pointer to Status while Tailscale waits
 for a login; Status shows the login button and link. Web-access changes are confirmed by the UI
 itself 1.5 s after saving, so if the page can no longer reach the device the change is undone.
@@ -551,11 +583,14 @@ through `pl_recovery_apply()`.
 For a `TS`, `UPLINK` or `WEB` change made over the web on a provisioned device:
 1. Store `prev` = the current settings and `pend` = {what it waits for, window}; then `cur` = the
    new settings, and apply them.
-2. **Kept** when it proves itself within `recovery.revert_window_s`: for `TS`/`UPLINK`, Tailscale
-   reconnects after the change (a connection that started after it, or, since MicroLink can stay
-   connected through a WiFi reconnect, the uplink came back after the change and Tailscale has been
-   connected for 15 s since); for `WEB`, `POST /api/settings/confirm` arrives. Then `prev` and
-   `pend` are deleted.
+2. **Kept** when it proves itself within `recovery.revert_window_s`: for `TS`/`UPLINK`/`ETH`,
+   Tailscale reconnects after the change (a connection that started after it, or, since MicroLink
+   can stay connected through a WiFi reconnect or a switch of uplink, the uplink came back or
+   another took over after the change and Tailscale has been connected for 15 s since). A change
+   that leaves the uplink in use alone (the WiFi settings while on Ethernet, Ethernet while on WiFi)
+   is kept once that uplink has stayed in use, with Tailscale connected, for 15 s: reachability
+   never depended on it, and the WiFi settings only get tested when Ethernet fails. For `WEB`,
+   `POST /api/settings/confirm` arrives. Then `prev` and `pend` are deleted.
 3. **Undone** otherwise: `cur` → `revfrom`, `prev` → `cur`, record `last_ev`, and restart (not
    counted as failed). The UI offers to restore the undone settings, with a new trial.
 4. A restart during the window resumes it with the remaining time.
@@ -580,7 +615,8 @@ so the decision doesn't need to parse settings, which might be what crashes.
 | ≥ R | as stored | on |
 | ≥ R + 2 | **safe mode**: defaults in RAM, stored settings untouched | on |
 
-Safe mode has no WiFi settings, so the rescue AP is the way in. The UI shows it and offers
+Safe mode has no WiFi settings, so the rescue AP is the way in (Ethernet, on boards with it,
+still works). The UI shows it and offers
 `POST /api/recovery/restore` from `cur`, `lkg` or `revfrom` (restart, count cleared); any settings
 write also leaves safe mode.
 
@@ -622,8 +658,11 @@ to the rescue AP.
 
 ### 9.1 Rescue access point
 
-- **When:** the device has no WiFi settings; the boot decision says so (§8.2); BOOT held 5 s;
-  `POST /api/rescue-ap`; console `rescue-ap on`.
+- **When:** the device is unprovisioned, i.e. has no way onto the network (no WiFi settings, and no
+  Ethernet or Ethernet turned off); on a board with Ethernet but no WiFi settings, once no uplink
+  has been up for 20 s (the cable is out; `pl_setup_ap_wanted()`); the boot decision says so (§8.2);
+  BOOT held 5 s; `POST /api/rescue-ap`; console `rescue-ap on`. A device with WiFi settings gets
+  only the last four, also with Ethernet.
 - **What:** `PilotLight-XXXX` (the last two MAC bytes), WPA2 with a per-device random 12-character
   password (`pl_sys/ap_psk`), printed on the serial console at every boot and shown on the Recovery
   page. Up to 4 clients, 192.168.4.1/24. Mode APSTA: the station keeps trying meanwhile; the AP
@@ -641,7 +680,8 @@ to the rescue AP.
 
 ### 9.2 First setup
 
-On the rescue AP of an unprovisioned device, `/api/health` says `setup: true` and the UI shows
+On the rescue AP of an unprovisioned device (and, on a board with Ethernet, of one with no WiFi
+settings while nobody has chosen the admin password yet), `/api/health` says `setup: true` and the UI shows
 *Set up this device*: WiFi network (with a scan), WiFi password, optional Tailscale auth key and
 hostname, and the **admin password** (≥ 10 characters). `POST /api/setup` and `/api/wifi/scan`
 need no session there. The page then follows progress through `/api/health` (WiFi address,
@@ -652,7 +692,9 @@ Tailscale state, login link). Once provisioned, the AP serves the normal UI with
 Improv Serial v1 on both serial ports (§9.4), shared with the console: frames are recognised by
 their `IMPROV` header and everything else goes to the console. Supported: get state, get device
 info, get WiFi networks, get network state, and send WiFi settings (the network goes first in the
-list; the reply is the device's URL once connected, or "unable to connect" after 45 s). ESP Web Tools
+list; the reply is the device's URL once WiFi is connected, also while Ethernet is in use, or
+"unable to connect" after 45 s). The URL is the active uplink's address, so a board with only a
+cable reports one too. ESP Web Tools
 asks for the network state every few seconds while its menu is open; if WiFi or the URL has changed
 since the last answer, a new current state goes out with it, so the menu follows (e.g. after an
 update, when the first question comes while WiFi is still connecting). Improv carries only WiFi, so
@@ -683,8 +725,9 @@ BOOT (GPIO0; holding it *during reset* enters the ROM bootloader, as on any ESP3
 5–15 s → rescue AP on; after ≥ 15 s → factory reset. A press already held at boot is ignored until
 released. The LED gives feedback while held.
 
-The boards can't be told apart (same chip), so all the usual LED pins are driven: a plain LED on
-GPIO21 and NeoPixels on GPIO48 and GPIO38, dimmed. At start each pin is first driven both ways for a
+Most boards can't be told apart (same chip), so all the usual LED pins are driven: a plain LED on
+GPIO21 and NeoPixels on GPIO48 and GPIO38, dimmed. The Waveshare ESP32-S3-ETH, recognised by its
+Ethernet chip, has only a NeoPixel on GPIO21. At start each pin is first driven both ways for a
 few microseconds at its weakest; if it doesn't follow, another chip holds it (the XIAO Sense has its
 camera on 38 and 48) and it is left alone.
 
@@ -699,7 +742,7 @@ and the Status page alike:
 | firmware upload or probation | 10 Hz | white |
 | safe mode | 4 blinks every 2 s | red |
 | setup / rescue AP on, or no WiFi settings | 4 Hz | blue |
-| no uplink for 60 s | 1 blink every 2 s | red |
+| no uplink (neither Ethernet nor WiFi) for 60 s | 1 blink every 2 s | red |
 | login rejected (auth failed) | 3 blinks every 2 s | red |
 | Tailscale needs a login | 3 blinks every 2 s | blue |
 | uplink up, but Tailscale not connected for 60 s | 2 blinks every 2 s | red |
@@ -735,8 +778,8 @@ docs/MICROLINK.md):
 
 **Zero-copy WireGuard receive (`CONFIG_ML_ZERO_COPY_WG`) is off.** It saves a per-packet
 allocation and a queue hop, but moves decryption onto lwIP's thread, and its raw UDP PCB binds to
-the first non-WireGuard netif in lwIP's list. lwIP prepends new netifs, so the rescue AP (or a
-future Ethernet uplink) would capture it and WireGuard would stop receiving on the uplink. Worth
+the first non-WireGuard netif in lwIP's list. lwIP prepends new netifs, so the rescue AP (or the
+Ethernet interface, while WiFi is in use) would capture it and WireGuard would stop receiving on the uplink. Worth
 enabling only if throughput measurements show a clear win, together with a patch that binds the PCB
 to the active uplink.
 
@@ -763,7 +806,8 @@ moves `esp_netif`'s pointer to a slot of its own, which is NULL for this interfa
 (validation of every field, merge-patch, secret handling, migration, export/import), routes, Host
 and CSRF checks (literals, IPv6 forms, ports, names, rebinding-style inputs, oversized input),
 sessions, rate limiter, app-image parser, text helpers, backoff, boot decision, ladder,
-auto-revert, LED patterns and button holds, Improv framing, PBKDF2 (published vectors).
+auto-revert, setup-AP rule, choice of uplink, LED patterns and button holds, Improv framing,
+PBKDF2 (published vectors).
 
 **CI** (`.github/workflows/ci.yml`): host tests on Ubuntu, and the firmware built in the pinned
 `espressif/idf:v6.1.1` container through `tools/ci_build.sh` (the same script runs locally with
@@ -787,3 +831,8 @@ Docker), with the size check, a size report and the binaries as an artifact.
 - **Preact + htm, vendored**, so building needs nothing beyond ESP-IDF.
 - **Serial console without a password**, since USB access already means full control.
 - **Every log level compiled in** (~46 KB) so the level can be raised at runtime for debugging.
+- **One image for Ethernet boards too**, recognised at start by the W5500's version register rather
+  than a build option, so the install page and updates stay the same for every board.
+- **Ethernet preferred, WiFi standing by connected** rather than started on demand, so failover is
+  a rebind, not a WiFi connection; the 10 s wait before going back to Ethernet trades a little time
+  on WiFi for not switching twice on a flapping link. Up means link and address only.

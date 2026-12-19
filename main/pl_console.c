@@ -80,20 +80,26 @@ static void cmd_help(void) {
 
 static void cmd_status(void) {
     char a[16], b[16];
-    pl_uplink_info_t ui;
-    if (pl_uplink_get_info(&ui)) {
-        if (ui.up) {
-            printf("Uplink: %s \"%s\" %s, gw %s, RSSI %d dBm, channel %u\n", ui.name, ui.ssid,
-                   pl_text_ipv4_format(ui.ipv4, a), pl_text_ipv4_format(ui.gateway, b), ui.rssi, ui.channel);
-            for (int i = 0; i < ui.ipv6_count; i++) printf("        IPv6 " IPV6STR "\n", IPV62STR(ui.ipv6[i]));
+    pl_uplink_info_t ups[2];
+    int nup = pl_uplink_get_all(ups, 2);
+    for (int u = 0; u < nup; u++) {
+        const pl_uplink_info_t *ui = &ups[u];
+        const char *role = ui->active ? " (active)" : nup > 1 && ui->up ? " (standby)" : "";
+        if (ui->up) {
+            printf("Uplink: %s%s %s, gw %s", ui->name, role, pl_text_ipv4_format(ui->ipv4, a),
+                   pl_text_ipv4_format(ui->gateway, b));
+            if (ui->ssid[0]) printf(", \"%s\", RSSI %d dBm, channel %u", ui->ssid, ui->rssi, ui->channel);
+            if (ui->link_mbps) printf(", %u Mbit/s %s duplex", ui->link_mbps, ui->full_duplex ? "full" : "half");
+            printf("\n");
+            for (int i = 0; i < ui->ipv6_count; i++) printf("        IPv6 " IPV6STR "\n", IPV62STR(ui->ipv6[i]));
         } else {
-            printf("Uplink: %s down\n", ui.name);
+            printf("Uplink: %s down%s\n", ui->name, ui->link ? " (link up, no address yet)" : "");
         }
     }
     pl_ts_status_t ts;
     pl_ts_get_status(&ts);
     if (!ts.running) {
-        printf("Tailscale: not started%s\n", pl_settings_is_provisioned() ? "" : " (no WiFi configured)");
+        printf("Tailscale: not started%s\n", pl_settings_is_provisioned() ? " (no uplink yet)" : " (no WiFi configured)");
     } else {
         printf("Tailscale: %s", pl_ts_state_name(ts.state));
         if (ts.vpn_ip) printf(", %s", pl_text_ipv4_format(ts.vpn_ip, a));
@@ -157,7 +163,7 @@ static void cmd_status(void) {
     }
     /* lwIP's task is "tiT" in ESP-IDF 5, "tcpip" in 6 */
     static const char *tasks[] = { "main", "pl_ts", "pl_wifi", "console", "sys_evt", "tiT", "tcpip", "httpd",
-                                   "pl_recovery", "pl_dns", "mdns", "pl_mdns_scan", "pl_exitdns" };
+                                   "pl_recovery", "pl_dns", "mdns", "pl_mdns_scan", "pl_exitdns", "w5500_tsk" };
     printf("Stack headroom (bytes):");
     for (size_t i = 0; i < sizeof(tasks) / sizeof(tasks[0]); i++) {
         TaskHandle_t t = xTaskGetHandle(tasks[i]);
@@ -209,9 +215,10 @@ static void cmd_set(const char *json) {
         fflush(stdout);
     } else if (changes) {
         ESP_LOGI(TAG, "Settings changed from the console");
-        printf("Saved and applied:%s%s%s%s\n",
+        printf("Saved and applied:%s%s%s%s%s\n",
                (changes & PL_CHANGE_LIVE) ? " device" : "",
                (changes & PL_CHANGE_UPLINK) ? " WiFi (reconnecting)" : "",
+               (changes & PL_CHANGE_ETH) ? " Ethernet" : "",
                (changes & PL_CHANGE_TS) ? " Tailscale (restarting)" : "",
                (changes & PL_CHANGE_WEB) ? " web access" : "");
         fflush(stdout);
@@ -293,7 +300,8 @@ static void improv_result(uint8_t cmd, const char *const *strs, size_t n) {
     improv_send(f, pl_improv_build_result(cmd, strs, n, f));
 }
 
-/* "http://<lan ip>/" if the uplink is up. Until an admin password was chosen,
+/* "http://<lan ip>/" if an uplink is up (the active one: Ethernet if it is
+ * up, so a board with only a cable gets a link too). Until an admin password was chosen,
  * a one-time link to the page that asks for one (what the browser opens after
  * an install over USB). */
 static bool lan_url(char *out, size_t len) {
@@ -437,8 +445,9 @@ static void improv_handle(const pl_improv_frame_t *f) {
         bool ok = false;
         for (int i = 0; i < 45 && !ok; i++) {      /* WiFi reconnects from the top of the list */
             vTaskDelay(pdMS_TO_TICKS(1000));
-            pl_uplink_info_t ui;
-            ok = pl_uplink_get_info(&ui) && ui.up && strcmp(ui.ssid, rpc.ssid) == 0;
+            pl_uplink_info_t ups[2];
+            int n = pl_uplink_get_all(ups, 2);     /* WiFi itself, also while Ethernet is active */
+            for (int u = 0; u < n && !ok; u++) ok = ups[u].up && strcmp(ups[u].ssid, rpc.ssid) == 0;
         }
         memset(&rpc, 0, sizeof(rpc));
         if (ok) {

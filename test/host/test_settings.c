@@ -257,6 +257,20 @@ static void test_validation(void) {
     PL_CHECK(!patch(&D, "{\"time\":{\"ntp_server\":\"ntp.example.com:123\"}}", &t, &e));
     PL_CHECK(has_error(&e, "time.ntp_server"));
     PL_CHECK(!patch(&D, "{\"time\":{\"server\":\"x\"}}", &t, &e) && has_error(&e, "time.server"));
+
+    /* ethernet */
+    PL_CHECK(D.ethernet.enabled);
+    PL_CHECK(patch(&D, "{\"ethernet\":{\"enabled\":false}}", &t, &e) && !t.ethernet.enabled);
+    PL_CHECK(!patch(&D, "{\"ethernet\":{\"enabled\":1}}", &t, &e) && has_error(&e, "ethernet.enabled"));
+    PL_CHECK(!patch(&D, "{\"ethernet\":{\"dhcp\":true}}", &t, &e) && has_error(&e, "ethernet.dhcp"));
+
+    /* provisioned: WiFi networks, or Ethernet where the board has it */
+    PL_CHECK(!pl_settings_has_uplink(&D, false));
+    PL_CHECK(pl_settings_has_uplink(&D, true));
+    PL_CHECK(patch(&D, "{\"ethernet\":{\"enabled\":false}}", &t, &e));
+    PL_CHECK(!pl_settings_has_uplink(&t, true));
+    PL_CHECK(patch(&t, "{\"wifi\":{\"networks\":[{\"ssid\":\"A\"}]}}", &t, &e));
+    PL_CHECK(pl_settings_has_uplink(&t, false) && pl_settings_has_uplink(&t, true));
 }
 
 static void test_error_list_truncates(void) {
@@ -345,6 +359,13 @@ static void test_stored_documents_are_lenient(void) {
     PL_CHECK(has_error(&e, "future"));
     PL_CHECK(has_error(&e, "device.color"));
     cJSON_Delete(doc);
+
+    /* A document stored before the ethernet section existed: enabled. */
+    doc = J("{\"v\":1,\"device\":{\"hostname\":\"x\"}}");
+    pl_errors_clear(&e);
+    PL_CHECK(pl_settings_from_json(doc, &D, false, &out, &e));
+    PL_CHECK(out.ethernet.enabled);
+    cJSON_Delete(doc);
 }
 
 static void test_equal(void) {
@@ -371,6 +392,7 @@ static void test_diff(void) {
     DIFF("{\"device\":{\"hostname\":\"other\"}}", PL_CHANGE_TS | PL_CHANGE_HOSTNAME);
     DIFF("{\"wifi\":{\"networks\":[{\"ssid\":\"A\"}]}}", PL_CHANGE_UPLINK);
     DIFF("{\"wifi\":{\"country\":\"US\"}}", PL_CHANGE_UPLINK);
+    DIFF("{\"ethernet\":{\"enabled\":false}}", PL_CHANGE_ETH);
     DIFF("{\"tailscale\":{\"auth_key\":\"tskey-x\"}}", PL_CHANGE_TS);
     DIFF("{\"tailscale\":{\"derp_region\":4}}", PL_CHANGE_TS);
     DIFF("{\"routing\":{\"exit_node\":true}}", PL_CHANGE_TS);

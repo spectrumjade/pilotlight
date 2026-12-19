@@ -22,7 +22,7 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [x] N8R8, NeoPixel by eye: setup (blue), connecting (amber), login needed (blue, 3), connected (green).
 - [ ] NeoPixel by eye: no WiFi (red, 1), no Tailscale (red, 2), login rejected (red, 3); BOOT held (white, then red).
 - [ ] XIAO ESP32-S3 Sense with its camera: the log says GPIO48/38 are in use, or nothing bad happens.
-- [ ] A 16 MB board (N16R8).
+- [x] A 16 MB board: the Waveshare ESP32-S3-ETH (16 MB) runs the image, which uses the first 8 MB.
 - [ ] Holding BOOT while pressing RESET still enters the ROM download mode.
 - [ ] No brownout or watchdog messages during 10 minutes of running.
 - [x] ESP-IDF 6.1.1 image started by a 5.5.6 bootloader in the other slot, rollback armed: settings and Tailscale login kept, confirmed itself.
@@ -32,6 +32,32 @@ Most API checks are easiest with a small script that logs in and calls the endpo
 - [ ] 24 h soak: no restarts, internal heap minimum (`status`) stable.
 - [x] `/api/status` polled flat out for 9 minutes (9,500 requests): no restart (609516d). Repeat after changes to `pl_ota` or anything that maps flash.
 - [ ] Watch for: twice, right after flashing or a quick USB reset, the board's USB serial stopped answering (even esptool couldn't reset it) while the firmware kept running; unplugging fixed it, and repeating the same steps didn't reproduce it. Likely the host's USB link to the S3's USB Serial/JTAG; investigate if it recurs.
+
+## Ethernet (Waveshare ESP32-S3-ETH)
+
+Tested on a Waveshare ESP32-S3-ETH (W5500, chip rev v0.2, 16 MB flash, 8 MB octal PSRAM) and a generic
+ESP32-S3 dev board without Ethernet (8 MB flash, 8 MB PSRAM), December 2026, with the build of the
+commit that added Ethernet.
+
+- [x] Recognised at start: `W5500 Ethernet found`, `Board: Waveshare ESP32-S3-ETH`; the NeoPixel on GPIO21 shows the setup pattern (blue, 4 Hz).
+- [x] Generic dev board with the same image: `Board: ESP32-S3`, no Ethernet lines, settings kept (WiFi, subnet route, exit node), Tailscale reconnects; free internal heap with Tailscale connected 66 KB (69 KB before the change: the DMA code the W5500 needs).
+- [ ] Generic dev board's LED by eye with this image (heartbeat when connected).
+- [ ] XIAO ESP32-S3 with this image (GPIO9 is on its header): not recognised as an Ethernet board; LEDs as before.
+- [x] No cable: the driver starts without errors; `status` shows `ethernet down`.
+- [x] Cable: link 100 Mbit/s full duplex, DHCP address, IPv6 (link-local, ULA, SLAAC); ping, the web UI, `<hostname>.local` and the announced `_http._tcp` service all work over Ethernet.
+- [ ] No WiFi settings, cable only: Tailscale starts over Ethernet and the login link works.
+- [x] Ethernet and WiFi on the same subnet: Ethernet in use, WiFi standing by connected; the web UI answers on both addresses; the device's own connections to the LAN leave from the Ethernet address (TCP test to a listener on a Mac).
+- [x] Cable pulled with Tailscale connected: WiFi takes over in the same millisecond; pings to the tailnet address from the LAN stop for 4.5 s; Tailscale shows connected again after 8 s. Plugged back in: Ethernet is used 10 s after it has an address; no pings lost. No driver errors.
+- [x] `ethernet.enabled` off and on over the web: the same switch both ways (Tailscale reconnected in 4.4 s and 5.3 s), both changes kept; turning it off logs no driver errors. From the console too.
+- [x] A WiFi change while on Ethernet is kept 15 s later (Tailscale never drops).
+- [x] Firmware updates over Ethernet with `pl_ota_push.py`: uploaded in 12 s, confirmed (several times).
+- [x] Internal RAM with Tailscale connected: 57 KB free with Ethernet in use, 59 KB on WiFi with Ethernet off since boot (before the SPI driver left IRAM); Ethernet costs about 9 KB while on. `w5500_tsk` stack headroom about 2650 B.
+- [ ] Cable only, no WiFi settings, cable pulled: the setup WiFi comes on after 20 s, offers the setup page while the admin password is still the generated one, and goes once the cable is back (a minute after, with nobody joined).
+- [ ] Improv over USB with a cable in: reports the Ethernet address (with the first-password link while the password is generated); WiFi sent over Improv while on Ethernet reports success.
+- [ ] Two networks with different DNS servers on Ethernet and WiFi: names resolve with the active uplink's servers after each switch (exit-node DNS too).
+- [ ] Subnet route and exit node through Ethernet from a tailnet client off the LAN; throughput compared with WiFi.
+- [ ] Hostname change: the router shows it for the Ethernet lease after the next renewal.
+- [ ] 24 h on Ethernet with WiFi standing by: no restarts, heap minimum stable.
 
 ## Settings and console
 
@@ -193,7 +219,8 @@ Timings shortened for the tests (revert window and ladder at their minimums), th
 
 ## Resources
 
-Figures with WiFi and Tailscale connected (14 peers), mDNS on, after the API tests:
+Figures with WiFi and Tailscale connected (14 peers), mDNS on, after the API tests (an older build; for
+current figures see the Ethernet section):
 
 - [x] Internal heap ~92 KB free, minimum ~50–57 KB (TLS control connection: ~30 KB less while up).
 - [x] Stack headroom (bytes, `status`): main ~5900, pl_ts ~3400, pl_wifi ~3600, console ~3300, sys_evt ~2100, tiT ~2800, httpd ~4500 after an upload's verification, pl_recovery ~4000, pl_dns ~1500, mdns ~2300.

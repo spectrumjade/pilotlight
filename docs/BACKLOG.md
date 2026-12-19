@@ -7,12 +7,10 @@ Enhancements that aren't built yet. Newest notes at the end of each item.
   and not updating every board at once.
 - **Latency-based home DERP region** in MicroLink, as the full client does. Today the region
   setting is only a fallback for when the control server assigns none.
-- **Ethernet uplink** (`pl_uplink_eth.c`: internal EMAC or W5500 via `esp_eth`, ifkey `ETH_DEF`,
-  registered ahead of WiFi). The uplink interface is ready for it (docs/DESIGN.md §3.2).
 - **Zero-copy WireGuard receive.** Off for the reasons in docs/DESIGN.md §10; measure throughput
   through a subnet route first, and enable it only with a patch that binds its socket to the active
   uplink.
-- **Reach the device at its LAN address through its own tunnel.** Replies currently leave over WiFi
+- **Reach the device at its LAN address through its own tunnel.** Replies currently leave over the uplink
   (docs/DESIGN.md §4.7). Needs a replacement for ESP-IDF's source-route hook that sends answers for
   tailnet addresses into the tunnel. The tailnet address works, so this is a convenience.
 - **Exit-node DNS over TCP** to the upstream server when an answer comes back truncated.
@@ -21,6 +19,14 @@ Enhancements that aren't built yet. Newest notes at the end of each item.
 - **Make tunnel traffic faster still.** Through the exit node, a client on the same WiFi gets about
   6 Mbit/s (docs/DESIGN.md §10). Core 0 is then about 85% busy, and every packet crosses the radio
   twice. Tried without a gain: normal instead of high WiFi priority for tunnel packets, faster
-  ChaCha20 and Poly1305 code. Left to try: zero-copy receive (above). Wired Ethernet would remove the
-  radio limit. Measure through the exit node: a client talking to the device itself crosses its radio
+  ChaCha20 and Poly1305 code. Left to try: zero-copy receive (above). On the Waveshare ESP32-S3-ETH,
+  Ethernet removes the radio limit: measure the exit node there. Measure through the exit node: a client talking to the device itself crosses its radio
   once and doesn't show the gain from AMPDU.
+- **Failover on reachability, not only link.** An uplink counts as up with link and a DHCP address
+  (docs/DESIGN.md §3.2). A switch or router that stays up while its internet goes would keep the
+  device on it; checking that Tailscale's control server or a relay answers over each uplink would
+  catch that.
+- **Static IPv4 address on Ethernet** (and on WiFi), for networks without DHCP.
+- **More Ethernet boards.** Another W5500 board is a row in `pl_board` (its pins, probed at start; each
+  pin set probed adds a little risk on boards that use those pins for something else). The S3 has no
+  internal Ethernet MAC, so other chips (DM9051, KSZ8851SNL) would need their drivers.

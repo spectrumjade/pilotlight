@@ -48,7 +48,6 @@ static void print_banner(void) {
 
     ESP_LOGI(TAG, "Pilot Light %s (ESP-IDF %s, built %s %s)",
              app->version, app->idf_ver, app->date, app->time);
-    ESP_LOGI(TAG, "Board: %s", pl_board_get()->name);
     ESP_LOGI(TAG, "Running slot: %s @0x%" PRIx32 " (ota state %d)",
              running ? running->label : "?", running ? running->address : 0, (int)ota_state);
     ESP_LOGI(TAG, "Reset reason: %s", pl_diag_reset_reason_name(esp_reset_reason()));
@@ -95,9 +94,13 @@ static void on_settings_changed(void *arg, esp_event_base_t base, int32_t id, vo
         esp_log_level_set("*", (esp_log_level_t)s->device.log_level);
         pl_time_set_server(s->time.ntp_server);
     }
-    if (ev->changes & PL_CHANGE_HOSTNAME) pl_uplink_wifi_set_hostname(s->device.hostname);
+    if (ev->changes & PL_CHANGE_HOSTNAME) {
+        pl_uplink_wifi_set_hostname(s->device.hostname);
+        pl_uplink_eth_set_hostname(s->device.hostname);
+    }
     if (ev->changes & (PL_CHANGE_HOSTNAME | PL_CHANGE_WEB)) pl_mdns_update(s->device.hostname, s->web.lan);
     if (ev->changes & PL_CHANGE_UPLINK) pl_uplink_wifi_reconfigure(s);
+    if (ev->changes & PL_CHANGE_ETH) pl_uplink_eth_reconfigure(s);
     if (ev->changes & PL_CHANGE_WEB) ESP_LOGI(TAG, "Web access settings changed (they apply to the next request)");
     memset(s, 0, sizeof(*s));   /* holds secrets */
     free(s);
@@ -170,6 +173,10 @@ void app_main(void) {
     if (err != ESP_OK) ESP_LOGE(TAG, "NVS init failed: %s", esp_err_to_name(err));
     bool nvs_ok = err == ESP_OK;
     pl_ota_init();                    /* first: recovery needs to know about a rollback */
+    /* Before the boot decision: an Ethernet board is provisioned without WiFi. */
+    ESP_ERROR_CHECK(pl_board_init());
+    ESP_LOGI(TAG, "Board: %s", pl_board_get()->name);
+    pl_settings_set_eth_present(pl_board_get()->eth != NULL);
     pl_recovery_boot(nvs_ok);
 
     pl_settings_t *s = malloc(sizeof(*s));
@@ -181,7 +188,6 @@ void app_main(void) {
     err = pl_web_auth_init(nvs_ok);
     if (err != ESP_OK) ESP_LOGE(TAG, "Admin password setup failed: %s", esp_err_to_name(err));
 
-    ESP_ERROR_CHECK(pl_board_init());
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     ESP_ERROR_CHECK(esp_event_handler_register(PL_SETTINGS_EVENT, PL_SETTINGS_EVT_CHANGED,
@@ -193,7 +199,7 @@ void app_main(void) {
     ESP_ERROR_CHECK(pl_ts_start());
     err = pl_time_start(s->time.ntp_server);
     if (err != ESP_OK) ESP_LOGW(TAG, "Clock sync failed to start: %s", esp_err_to_name(err));
-    if (s->wifi.count == 0) {
+    if (!pl_settings_provisioned_by(s)) {
         ESP_LOGW(TAG, "No WiFi network configured. Join the setup WiFi shown above and open http://192.168.4.1/,");
         ESP_LOGW(TAG, "or use the serial console: set {\"wifi\":{\"networks\":[{\"ssid\":\"MyWiFi\",\"password\":\"...\"}]}}");
     }

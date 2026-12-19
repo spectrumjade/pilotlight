@@ -75,6 +75,9 @@ typedef struct {
         int8_t tx_power_dbm;                /* 0 = driver default, else 2..20 */
     } wifi;
     struct {
+        bool enabled;                       /* used only on boards that have Ethernet */
+    } ethernet;
+    struct {
         char auth_key[PL_AUTH_KEY_MAX + 1]; /* secret; "" = interactive login */
         char ctrl_host[PL_CTRL_HOST_MAX + 1];       /* "" = Tailscale */
         char ctrl_noise_key[PL_NOISE_KEY_HEX_LEN + 1];  /* 64 hex (lowercase) or "" */
@@ -152,6 +155,10 @@ bool pl_settings_import(const pl_settings_t *cur, const pl_settings_t *defaults,
 /* Same content (field by field, ignoring unused buffer space). */
 bool pl_settings_equal(const pl_settings_t *a, const pl_settings_t *b);
 
+/* Provisioned: the settings give the device a way onto the network, i.e.
+ * WiFi networks, or Ethernet on a board that has it (and not turned off). */
+bool pl_settings_has_uplink(const pl_settings_t *s, bool eth_present);
+
 /* What a change from a to b needs (docs/DESIGN.md 5.3). Bits: */
 #define PL_CHANGE_LIVE      (1u << 0)   /* device.led/log_level, recovery.*, ota.*, time.*: apply in place */
 #define PL_CHANGE_TS        (1u << 1)   /* tailscale.*, routing.*, device.hostname: MicroLink reinit */
@@ -159,6 +166,7 @@ bool pl_settings_equal(const pl_settings_t *a, const pl_settings_t *b);
 #define PL_CHANGE_UPLINK    (1u << 3)   /* wifi.*: reconnect the uplink */
 #define PL_CHANGE_HOSTNAME  (1u << 4)   /* device.hostname (also part of PL_CHANGE_TS) */
 #define PL_CHANGE_WEB       (1u << 5)   /* web.*: confirm-required */
+#define PL_CHANGE_ETH       (1u << 6)   /* ethernet.*: start or stop Ethernet */
 unsigned pl_settings_diff(const pl_settings_t *a, const pl_settings_t *b);
 
 /* Name <-> value helpers for the enums (NULL / -1 if unknown). */

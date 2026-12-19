@@ -91,15 +91,20 @@ static pl_web_class_t classify(const pl_ipaddr_t *local) {
         if (pl_ipaddr_equal(&a, local)) return PL_WEB_RESCUE;     /* always allowed while the AP is on */
     }
     if (cls == PL_WEB_NONE) {
-        pl_uplink_info_t info;
-        if (pl_uplink_get_info(&info) && info.up) {
-            pl_ipaddr_t a = pl_ipaddr_v4(info.ipv4);
-            if (info.ipv4 && pl_ipaddr_equal(&a, local)) cls = PL_WEB_LAN;
-            for (int i = 0; cls == PL_WEB_NONE && i < info.ipv6_count; i++) {
-                pl_ipaddr_t b = pl_ipaddr_v6((const uint8_t *)info.ipv6[i].addr);
+        /* any uplink that is up, active or standby (both are on the LAN side) */
+        pl_uplink_info_t *ups = malloc(2 * sizeof(*ups));
+        int n = ups ? pl_uplink_get_all(ups, 2) : 0;
+        for (int u = 0; u < n && cls == PL_WEB_NONE; u++) {
+            const pl_uplink_info_t *info = &ups[u];
+            if (!info->up) continue;
+            pl_ipaddr_t a = pl_ipaddr_v4(info->ipv4);
+            if (info->ipv4 && pl_ipaddr_equal(&a, local)) cls = PL_WEB_LAN;
+            for (int i = 0; cls == PL_WEB_NONE && i < info->ipv6_count; i++) {
+                pl_ipaddr_t b = pl_ipaddr_v6((const uint8_t *)info->ipv6[i].addr);
                 if (pl_ipaddr_equal(&b, local)) cls = PL_WEB_LAN;
             }
         }
+        free(ups);
     }
     if (cls == PL_WEB_TAILNET && !tailnet_ok) return PL_WEB_NONE;
     if (cls == PL_WEB_LAN && !lan_ok) return PL_WEB_NONE;
@@ -297,7 +302,7 @@ esp_err_t pl_web_begin(httpd_req_t *req, unsigned flags, pl_body_kind_t body, pl
         pl_web_send_error(req, "403 Forbidden", why);
         return ESP_FAIL;
     }
-    bool setup_open = (flags & PL_EP_SETUP) && r->cls == PL_WEB_RESCUE && !pl_settings_is_provisioned();
+    bool setup_open = (flags & PL_EP_SETUP) && r->cls == PL_WEB_RESCUE && pl_web_setup_open();
     if ((flags & PL_EP_AUTH) && !setup_open) {
         char *auth = get_hdr(req, "Authorization", 64);
         bool ok = auth && pl_session_bearer(auth, r->token) && pl_web_session_check(r->token, &r->session);

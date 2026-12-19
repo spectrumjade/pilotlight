@@ -188,12 +188,13 @@ function SaveBar({ busy, result, errors, extra }) {
   if (result) {
     const c = result.changes || [];
     const t = result.trial;
-    const connect = c.includes('wifi') || c.includes('tailscale');
+    const connect = c.includes('wifi') || c.includes('ethernet') || c.includes('tailscale');
     // While a change is on trial, the note at the top of the page has the countdown.
     if (!result.applied) done = 'Nothing changed.';
     else if (t && t.over === 'undone') bad = t.event || 'The device restarted before the change was kept; see Recovery.';
     else if (t && t.over === 'kept') done = connect ? 'Saved. Tailscale reconnected with the new settings.' : 'Saved.';
     else if (c.includes('wifi')) done = 'Saved. WiFi is reconnecting; this page may lose contact for a few seconds.';
+    else if (c.includes('ethernet')) done = 'Saved. The device may switch between Ethernet and WiFi; this page may lose contact for a few seconds.';
     else if (c.includes('tailscale')) done = 'Saved. Tailscale is restarting with the new settings…';
     else if (t) done = 'Saved. Checking that this page still reaches the device…';
     else done = 'Saved and applied.';
@@ -329,6 +330,22 @@ function describeRoutes(s) {
   return out.join(', ') || 'nothing';
 }
 
+function UplinkPanel({ u, several }) {
+  const eth = u.type === 'ethernet';
+  const name = eth ? 'Ethernet' : 'WiFi';
+  const role = !several || !u.up ? '' : u.active ? ' (in use)' : ' (standby)';
+  let state;
+  if (u.up) state = eth ? `connected, ${u.mbps} Mbit/s${u.full_duplex ? '' : ' half duplex'}` : `${u.ssid}, channel ${u.channel}, ${u.rssi} dBm`;
+  else if (eth && u.link) state = 'cable connected, waiting for an address';
+  else state = eth ? 'no cable' : 'not connected';
+  return html`<div class="panel"><dl class="facts">
+    <dt>${name}</dt><dd>${state}${role && html` <span class="muted">${role.trim()}</span>`}</dd>
+    ${u.up && html`
+      <dt>Address</dt><dd>${u.ipv4} <span class="muted">via ${u.gateway}</span></dd>
+      <dt>IPv6</dt><dd>${(u.ipv6 || []).join(', ') || '–'}</dd>`}
+  </dl></div>`;
+}
+
 function Status({ status, error }) {
   if (!status) return html`<${Loading} error=${error}/>`;
   const { tailscale: ts = {}, uplink: up = {}, device: dev = {}, firmware: fw = {} } = status;
@@ -367,14 +384,7 @@ function Status({ status, error }) {
     </dl></div>
 
     <h2>Network</h2>
-    <div class="panel"><dl class="facts">
-      ${up.up ? html`
-        <dt>WiFi</dt><dd>${up.ssid}, channel ${up.channel}</dd>
-        <dt>Signal</dt><dd>${up.rssi} dBm</dd>
-        <dt>Address</dt><dd>${up.ipv4} <span class="muted">via ${up.gateway}</span></dd>
-        <dt>IPv6</dt><dd>${(up.ipv6 || []).join(', ') || '–'}</dd>`
-      : html`<dt>WiFi</dt><dd>not connected</dd>`}
-    </dl></div>
+    ${(status.uplinks || [up]).map((u) => html`<${UplinkPanel} u=${u} several=${(status.uplinks || []).length > 1}/>`)}
 
     <h2>Peers <span class="muted">(${peers.filter((p) => p.online).length} online of ${peers.length})</span></h2>
     ${peers.length ? html`<div class="panel"><table>
@@ -457,6 +467,20 @@ function DevicePage() {
         help="Optional. Leave empty to use public servers (Cloudflare, Google). Set one if your network blocks them.">
         <input type="text" value=${ntp} placeholder="Public servers (Cloudflare, Google)" onInput=${(e) => setNtp(e.target.value)} autocapitalize="off" spellcheck="false"/>
       <//>
+      <${SaveBar} ...${s}/>
+    </form>`;
+}
+
+function EthernetPage() {
+  const s = useSettings();
+  const [on, setOn] = useState(null);
+  useEffect(() => { if (s.settings && on === null) setOn(s.settings.ethernet.enabled); }, [s.settings]);
+  if (on === null) return html`<h1>Ethernet</h1><${Loading} error=${s.loadError}/>`;
+  const submit = (e) => { e.preventDefault(); s.save({ ethernet: { enabled: on } }); };
+  return html`<h1>Ethernet</h1>
+    <form onSubmit=${submit}>
+      <${Check} checked=${on} onChange=${setOn}
+        help="With a cable connected, the device uses Ethernet and keeps WiFi ready: if the cable or its network goes, it carries on over WiFi, and back on Ethernet 10 seconds after it returns.">Use Ethernet<//>
       <${SaveBar} ...${s}/>
     </form>`;
 }
@@ -1192,7 +1216,8 @@ function SystemPage({ onLogout }) {
 const NAV = [
   ['status', 'Status'],
   'Settings',
-  ['settings/device', 'Device', true], ['settings/wifi', 'WiFi', true], ['settings/tailscale', 'Tailscale', true],
+  ['settings/device', 'Device', true], ['settings/wifi', 'WiFi', true], ['settings/ethernet', 'Ethernet', true, 'ethernet'],
+  ['settings/tailscale', 'Tailscale', true],
   ['settings/routing', 'Routing', true], ['settings/web', 'Web access', true], ['settings/recovery', 'Recovery', true],
   ['settings/password', 'Password', true], ['settings/backup', 'Backup', true],
   'Diagnostics',
@@ -1348,6 +1373,7 @@ function App() {
     'status': () => html`<${Status} status=${status} error=${statusErr}/>`,
     'settings/device': () => html`<${DevicePage}/>`,
     'settings/wifi': () => html`<${WifiPage}/>`,
+    'settings/ethernet': () => html`<${EthernetPage}/>`,
     'settings/tailscale': () => html`<${TailscalePage}/>`,
     'settings/routing': () => html`<${RoutingPage}/>`,
     'settings/web': () => html`<${WebPage}/>`,
@@ -1368,7 +1394,7 @@ function App() {
     <aside class="side">
       <div class="brand"><${Flame} state=${lit}/><div>Pilot Light
         ${status && html`<div class="host">${status.device.hostname}</div>`}</div></div>
-      <nav ref=${navRef}>${NAV.map((n) => !n ? html`<div class="group"></div>`
+      <nav ref=${navRef}>${NAV.filter((n) => !n || typeof n === 'string' || !n[3] || (status && status.device[n[3]])).map((n) => !n ? html`<div class="group"></div>`
         : typeof n === 'string' ? html`<div class="group">${n}</div>`
         : html`<a href=${`#/${n[0]}`} class=${n[2] ? 'sub' : ''} aria-current=${route === n[0] ? 'page' : null}>${n[1]}</a>`)}</nav>
     </aside>

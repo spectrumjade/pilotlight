@@ -141,5 +141,14 @@ CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y
 CONFIG_MDNS_TASK_CREATE_FROM_INTERNAL=y
 CONFIG_MDNS_PREDEF_NETIF_STA=y
 CONFIG_MDNS_PREDEF_NETIF_AP=n
-CONFIG_MDNS_PREDEF_NETIF_ETH=n
+CONFIG_MDNS_PREDEF_NETIF_ETH=y
 CONFIG_MDNS_ENABLE_CONSOLE_CLI=n
+
+# Ethernet (W5500 on SPI, boards that have it, docs/DESIGN.md 3.2). DNS servers
+# follow the default interface, so the active uplink's DHCP servers are used
+# (otherwise whichever uplink renewed its lease last would win).
+CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF=y
+# The SPI driver (only used for the W5500) stays in flash: its interrupt
+# handler in IRAM costs about 10 KB of internal RAM on every board. It only
+# waits during flash writes, and Ethernet frames wait in the W5500 meanwhile.
+CONFIG_SPI_MASTER_ISR_IN_IRAM=n

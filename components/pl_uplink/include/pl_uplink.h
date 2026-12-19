@@ -9,10 +9,10 @@
  *   ADDR_CHANGED  the active uplink changed, or its IPv4 address did;
  *   DOWN          no uplink is up.
  *
- * Today there is one implementation, WiFi station (pl_uplink_wifi.c).
- * TODO(ethernet): pl_uplink_eth.c (esp_eth: internal EMAC or W5500), with
- * the default "ETH_DEF" ifkey MicroLink looks for, registered ahead of WiFi
- * in pl_uplink_mgr_start(). Nothing else needs to change.
+ * Implementations: Ethernet (pl_uplink_eth.c, W5500, on boards that have
+ * it) ahead of the WiFi station (pl_uplink_wifi.c). Both run at once; an
+ * uplink that comes back up waits PL_UPLINK_HOLD_MS before it replaces a
+ * working one of lower priority (pl_core/pl_uplink_pick.c).
  */
 #pragma once
 
@@ -36,16 +36,23 @@ typedef enum {
     PL_UPLINK_EVT_ADDR_CHANGED,
 } pl_uplink_evt_id_t;
 
+#define PL_UPLINK_HOLD_MS 10000
+
 typedef struct {
-    char name[8];          /* "wifi" */
+    char name[12];         /* "wifi", "ethernet" */
     uint32_t ipv4;         /* host byte order, 0 for DOWN */
 } pl_uplink_evt_t;
 
 #define PL_UPLINK_MAX_IP6 4
 
 typedef struct {
-    const char *name;      /* "wifi" */
-    bool up;
+    const char *name;      /* "wifi", "ethernet" */
+    bool up;               /* link up and an IPv4 address */
+    bool active;           /* the uplink in use */
+    bool link;             /* Ethernet: cable connected */
+    uint16_t link_mbps;    /* Ethernet: 10 or 100 */
+    bool full_duplex;      /* Ethernet */
+    uint8_t mac[6];        /* Ethernet */
     char ssid[33];         /* WiFi only */
     uint8_t bssid[6];
     int8_t rssi;
@@ -81,6 +88,12 @@ pl_uplink_t *pl_uplink_active(void);
 /* Info about the active uplink (or the first one, if none is up). */
 bool pl_uplink_get_info(pl_uplink_info_t *out);
 
+/* Info about every uplink, in priority order. Returns the count. */
+int pl_uplink_get_all(pl_uplink_info_t *out, int max);
+
+/* True if this IPv4 address (host byte order) belongs to an uplink that is up. */
+bool pl_uplink_owns_ipv4(uint32_t ip);
+
 /* The WiFi station uplink (pl_uplink_wifi.c). */
 pl_uplink_t *pl_uplink_wifi_get(void);
 
@@ -113,6 +126,13 @@ uint32_t pl_uplink_wifi_ap_ip(void);     /* host byte order; 0 when off */
 
 /* Hostname for DHCP, taken from the next lease renewal on. */
 void pl_uplink_wifi_set_hostname(const char *hostname);
+
+/* The Ethernet uplink (pl_uplink_eth.c), or NULL on a board without one. */
+pl_uplink_t *pl_uplink_eth_get(void);
+bool pl_uplink_eth_present(void);
+/* Runtime settings change: start or stop Ethernet (ethernet.enabled). */
+void pl_uplink_eth_reconfigure(const pl_settings_t *s);
+void pl_uplink_eth_set_hostname(const char *hostname);
 
 /* mDNS on the WiFi station: answers for <hostname>.local and, with
  * advertise_web, announces the web UI (_http._tcp, port 80). Start once;

@@ -1,8 +1,8 @@
 /*
- * mDNS responder on the WiFi station interface: <hostname>.local, and the
- * web UI as an _http._tcp service while LAN access to it is on.
+ * mDNS responder on the uplinks (WiFi station and Ethernet): <hostname>.local,
+ * and the web UI as an _http._tcp service while LAN access to it is on.
  *
- * Only the station interface is used (CONFIG_MDNS_PREDEF_NETIF_STA); the
+ * Only those interfaces are used (CONFIG_MDNS_PREDEF_NETIF_STA and _ETH); the
  * rescue AP has a fixed address and the tailnet has MagicDNS.
  */
 #include <stdbool.h>

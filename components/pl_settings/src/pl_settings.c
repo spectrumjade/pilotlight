@@ -122,6 +122,11 @@ static void make_defaults(void) {
                  s_defaults.device.hostname);
     }
     s_defaults.tailscale.max_peers = CONFIG_PL_DEFAULT_MAX_PEERS;
+#ifdef CONFIG_PL_DEFAULT_ETHERNET
+    s_defaults.ethernet.enabled = true;
+#else
+    s_defaults.ethernet.enabled = false;
+#endif
 #ifdef CONFIG_PL_DEFAULT_WEB_LAN
     s_defaults.web.lan = true;
 #else
@@ -196,7 +201,24 @@ const pl_settings_t *pl_settings_defaults_get(void) {
     return &s_defaults;
 }
 
+static bool s_eth_present;
+
+void pl_settings_set_eth_present(bool present) {
+    s_eth_present = present;
+}
+
+bool pl_settings_provisioned_by(const pl_settings_t *s) {
+    return pl_settings_has_uplink(s, s_eth_present);
+}
+
 bool pl_settings_is_provisioned(void) {
+    lock();
+    bool p = pl_settings_has_uplink(&s_cur, s_eth_present);
+    unlock();
+    return p;
+}
+
+bool pl_settings_has_wifi(void) {
     lock();
     bool p = s_cur.wifi.count > 0;
     unlock();

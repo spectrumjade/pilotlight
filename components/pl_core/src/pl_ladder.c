@@ -108,7 +108,7 @@ unsigned pl_ladder_step(pl_ladder_t *l, const pl_ladder_in_t *in, uint32_t now) 
 
 unsigned pl_revert_need_for(unsigned changes) {
     unsigned need = 0;
-    if (changes & (PL_CHANGE_TS | PL_CHANGE_UPLINK)) need |= PL_REVERT_NEED_CONNECT;
+    if (changes & (PL_CHANGE_TS | PL_CHANGE_UPLINK | PL_CHANGE_ETH)) need |= PL_REVERT_NEED_CONNECT;
     if (changes & PL_CHANGE_WEB) need |= PL_REVERT_NEED_CONFIRM;
     return need;
 }
@@ -118,6 +118,7 @@ void pl_revert_start(pl_revert_t *r, unsigned need, uint32_t now, uint32_t windo
     r->need = need;
     r->started = now;
     r->deadline = now + window_s;
+    r->spares_active = false;
 }
 
 bool pl_revert_active(const pl_revert_t *r) {
@@ -133,7 +134,9 @@ pl_revert_result_t pl_revert_step(pl_revert_t *r, bool connected, uint32_t conne
     if (!r->active) return PL_REVERT_IDLE;
     /* a connection that predates the change proves nothing */
     bool fresh = connected_since > r->started ||
-                 (uplink_since > r->started && now - uplink_since >= PL_REVERT_SETTLE_S);
+                 (uplink_since > r->started && now - uplink_since >= PL_REVERT_SETTLE_S) ||
+                 (r->spares_active && uplink_since && uplink_since <= r->started &&
+                  now - r->started >= PL_REVERT_SETTLE_S);
     if ((r->need & PL_REVERT_NEED_CONNECT) && connected && fresh) {
         r->need &= ~PL_REVERT_NEED_CONNECT;
     }
@@ -169,4 +172,9 @@ uint32_t pl_rescue_ap_off_in(bool setup, uint32_t connected_for, uint32_t uplink
         if (t < left) left = t;
     }
     return left;
+}
+
+bool pl_setup_ap_wanted(bool provisioned, bool has_wifi, uint32_t no_uplink_for) {
+    if (!provisioned) return true;
+    return !has_wifi && no_uplink_for >= PL_SETUP_AP_GRACE_S;
 }

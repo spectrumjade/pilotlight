@@ -108,6 +108,7 @@ typedef struct {
     bool active;
     unsigned need;           /* PL_REVERT_NEED_* still outstanding */
     uint32_t started, deadline;
+    bool spares_active;      /* the change leaves the uplink in use alone (set after start) */
 } pl_revert_t;
 
 /* Which safety net a change (PL_CHANGE_* bits) needs: 0 for none. */
@@ -119,9 +120,13 @@ uint32_t pl_revert_left(const pl_revert_t *r, uint32_t now);
 
 /* Tailscale counts as reconnected after the change if it is CONNECTED now
  * and either became so after the change started (connected_since), or the
- * uplink came back up after the change (uplink_since) and it has been
+ * uplink came back up, or another uplink took over, after the change
+ * (uplink_since: when the uplink in use last changed) and it has been
  * PL_REVERT_SETTLE_S since: MicroLink can stay CONNECTED through a WiFi
- * reconnect. Times of 0 mean "never". */
+ * reconnect or a switch of uplink. A change that spares the uplink in use
+ * (spares_active: the WiFi settings while on Ethernet) needs only that
+ * uplink to stay in use, connected, for PL_REVERT_SETTLE_S: reachability
+ * never depended on it. Times of 0 mean "never". */
 #define PL_REVERT_SETTLE_S 15
 pl_revert_result_t pl_revert_step(pl_revert_t *r, bool connected, uint32_t connected_since, uint32_t uplink_since,
                                   uint32_t now);
@@ -144,6 +149,16 @@ void pl_revert_clear(pl_revert_t *r);
 #define PL_RESCUE_AP_SETTLE_S 60
 #define PL_RESCUE_AP_KEEP     UINT32_MAX
 uint32_t pl_rescue_ap_off_in(bool setup, uint32_t connected_for, uint32_t uplink_for, uint32_t quiet_for);
+
+/* ---- when the setup access point comes on ----
+ * On a device with no way onto the network (no WiFi settings, and no
+ * Ethernet or Ethernet turned off): at once. On one with Ethernet but no WiFi
+ * settings: once no uplink has been up for PL_SETUP_AP_GRACE_S (the cable is
+ * out; the grace covers DHCP at start). Devices with WiFi settings get only
+ * the recovery and manual APs.
+ * no_uplink_for: seconds without an uplink, 0 = one is up. */
+#define PL_SETUP_AP_GRACE_S   20
+bool pl_setup_ap_wanted(bool provisioned, bool has_wifi, uint32_t no_uplink_for);
 
 #ifdef __cplusplus
 }

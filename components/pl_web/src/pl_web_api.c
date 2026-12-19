@@ -23,6 +23,7 @@
 #include "pl_text.h"
 #include "pl_time.h"
 #include "pl_ts.h"
+#include "pl_board.h"
 #include "pl_uplink.h"
 #include "pl_web.h"
 #include "pl_web_internal.h"
@@ -64,6 +65,7 @@ static cJSON *changes_json(unsigned bits) {
     if (!a) return NULL;
     if (bits & PL_CHANGE_LIVE) cJSON_AddItemToArray(a, cJSON_CreateString("device"));
     if (bits & PL_CHANGE_UPLINK) cJSON_AddItemToArray(a, cJSON_CreateString("wifi"));
+    if (bits & PL_CHANGE_ETH) cJSON_AddItemToArray(a, cJSON_CreateString("ethernet"));
     if (bits & PL_CHANGE_TS) cJSON_AddItemToArray(a, cJSON_CreateString("tailscale"));
     if (bits & PL_CHANGE_WEB) cJSON_AddItemToArray(a, cJSON_CreateString("web"));
     return a;
@@ -84,9 +86,9 @@ static esp_err_t h_health(httpd_req_t *req) {
         cJSON_AddNumberToObject(doc, "uptime", (double)pl_web_now_s());
         if (r.cls == PL_WEB_RESCUE) {
             /* on the rescue AP (whose users have its password): what setup needs to show */
-            bool prov = pl_settings_is_provisioned();
-            cJSON_AddBoolToObject(doc, "setup", !prov);
-            cJSON_AddBoolToObject(doc, "provisioned", prov);
+            bool setup = pl_web_setup_open();
+            cJSON_AddBoolToObject(doc, "setup", setup);
+            cJSON_AddBoolToObject(doc, "provisioned", !setup);
             pl_uplink_info_t ui;
             if (pl_uplink_get_info(&ui) && ui.up) {
                 add_ipv4(doc, "lan_ip", ui.ipv4);
@@ -288,27 +290,54 @@ static void add_tailscale(cJSON *doc) {
     free(peers);
 }
 
-static void add_uplink(cJSON *doc) {
-    cJSON *u = cJSON_AddObjectToObject(doc, "uplink");
-    pl_uplink_info_t info;
-    if (!u || !pl_uplink_get_info(&info)) return;
-    cJSON_AddStringToObject(u, "type", info.name ? info.name : "?");
-    cJSON_AddBoolToObject(u, "up", info.up);
-    cJSON_AddStringToObject(u, "ssid", info.ssid);
+static void fill_uplink(cJSON *u, const pl_uplink_info_t *info) {
+    bool eth = info->name && strcmp(info->name, "ethernet") == 0;
     char b[40];
-    snprintf(b, sizeof(b), "%02x:%02x:%02x:%02x:%02x:%02x", info.bssid[0], info.bssid[1], info.bssid[2],
-             info.bssid[3], info.bssid[4], info.bssid[5]);
-    cJSON_AddStringToObject(u, "bssid", b);
-    cJSON_AddNumberToObject(u, "rssi", info.rssi);
-    cJSON_AddNumberToObject(u, "channel", info.channel);
-    add_ipv4(u, "ipv4", info.ipv4);
-    add_ipv4(u, "netmask", info.netmask);
-    add_ipv4(u, "gateway", info.gateway);
+    cJSON_AddStringToObject(u, "type", info->name ? info->name : "?");
+    cJSON_AddBoolToObject(u, "up", info->up);
+    cJSON_AddBoolToObject(u, "active", info->active);
+    if (eth) {
+        cJSON_AddBoolToObject(u, "link", info->link);
+        if (info->link) {
+            cJSON_AddNumberToObject(u, "mbps", info->link_mbps);
+            cJSON_AddBoolToObject(u, "full_duplex", info->full_duplex);
+        }
+        snprintf(b, sizeof(b), "%02x:%02x:%02x:%02x:%02x:%02x", info->mac[0], info->mac[1], info->mac[2],
+                 info->mac[3], info->mac[4], info->mac[5]);
+        cJSON_AddStringToObject(u, "mac", b);
+    } else {
+        cJSON_AddStringToObject(u, "ssid", info->ssid);
+        snprintf(b, sizeof(b), "%02x:%02x:%02x:%02x:%02x:%02x", info->bssid[0], info->bssid[1], info->bssid[2],
+                 info->bssid[3], info->bssid[4], info->bssid[5]);
+        cJSON_AddStringToObject(u, "bssid", b);
+        cJSON_AddNumberToObject(u, "rssi", info->rssi);
+        cJSON_AddNumberToObject(u, "channel", info->channel);
+    }
+    add_ipv4(u, "ipv4", info->ipv4);
+    add_ipv4(u, "netmask", info->netmask);
+    add_ipv4(u, "gateway", info->gateway);
     cJSON *v6 = cJSON_AddArrayToObject(u, "ipv6");
-    for (int i = 0; v6 && i < info.ipv6_count; i++) {
-        ipv6_str((const uint8_t *)info.ipv6[i].addr, b);
+    for (int i = 0; v6 && i < info->ipv6_count; i++) {
+        ipv6_str((const uint8_t *)info->ipv6[i].addr, b);
         cJSON_AddItemToArray(v6, cJSON_CreateString(b));
     }
+}
+
+/* "uplink": the active one (or WiFi when none is up); "uplinks": all of them. */
+static void add_uplink(cJSON *doc) {
+    pl_uplink_info_t *ups = malloc(3 * sizeof(*ups));
+    if (!ups) return;
+    cJSON *u = cJSON_AddObjectToObject(doc, "uplink");
+    if (u && pl_uplink_get_info(&ups[0])) fill_uplink(u, &ups[0]);
+    int n = pl_uplink_get_all(ups + 1, 2);
+    cJSON *arr = cJSON_AddArrayToObject(doc, "uplinks");
+    for (int i = 0; arr && i < n; i++) {
+        cJSON *o = cJSON_CreateObject();
+        if (!o) break;
+        fill_uplink(o, &ups[1 + i]);
+        cJSON_AddItemToArray(arr, o);
+    }
+    free(ups);
 }
 
 static void add_recovery(cJSON *doc) {
@@ -365,6 +394,8 @@ static esp_err_t h_status(httpd_req_t *req) {
             memset(s, 0, sizeof(*s));
             free(s);
         }
+        cJSON_AddStringToObject(dev, "board", pl_board_get()->name);
+        cJSON_AddBoolToObject(dev, "ethernet", pl_board_get()->eth != NULL);
         cJSON_AddNumberToObject(dev, "uptime_s", (double)pl_web_now_s());
         pl_time_info_t t;
         pl_time_get(&t);
@@ -526,7 +557,7 @@ static esp_err_t h_rescue_ap(httpd_req_t *req) {
 static esp_err_t h_setup(httpd_req_t *req) {
     pl_web_req_t r;
     if (pl_web_begin(req, PL_EP_AUTH | PL_EP_SETUP, PL_BODY_JSON, &r) != ESP_OK) return ESP_OK;
-    if (pl_settings_is_provisioned()) {
+    if (!pl_web_setup_open()) {
         return pl_web_send_error(req, "409 Conflict", "already set up: change settings from the normal pages");
     }
     cJSON *body = pl_web_read_json(req, 1024);

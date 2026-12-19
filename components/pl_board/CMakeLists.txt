@@ -4,5 +4,5 @@ idf_component_register(
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "src"
     REQUIRES esp_driver_gpio
-    PRIV_REQUIRES esp_driver_rmt
+    PRIV_REQUIRES esp_driver_rmt esp_driver_spi freertos
 )

@@ -14,6 +14,11 @@ Any ESP32-S3 board with at least 8 MB of flash and 8 MB of PSRAM is supported. R
 - **Seeed Studio XIAO ESP32-S3**
 - **ESP32-S3 development board** (DevKitC-1 or compatible), in a version with 8 MB of PSRAM, such as
   N8R8 or N16R8
+- **Waveshare ESP32-S3-ETH**, for a wired connection
+
+**With Ethernet,** plug in a cable and the device uses it, with WiFi as a backup if you set it up too: if
+the cable or its network goes, it carries on over WiFi, and moves back to the cable 10 seconds after it
+returns. You can turn Ethernet off on the *Ethernet* page.
 
 ## Installing
 
@@ -25,9 +30,13 @@ Any ESP32-S3 board with at least 8 MB of flash and 8 MB of PSRAM is supported. R
 
 If the board already runs Pilot Light, updating keeps its settings.
 
+**With an Ethernet cable plugged in,** you can skip the WiFi step: *Visit Device* opens the page over the
+cable. WiFi can be added later on the *WiFi* page.
+
 **If you weren't asked for WiFi,** connect a phone or computer to the board's own WiFi, `PilotLight-XXXX`,
 and open `http://192.168.4.1/`. The password for that WiFi is printed on the [serial
-console](#serial-console) when the board starts.
+console](#serial-console) when the board starts. A board with Ethernet only opens that WiFi when it
+has neither WiFi settings nor a working cable.
 
 ## Sharing a network
 
@@ -70,7 +79,7 @@ the new version can't connect, the device goes back to the old one.
 | green | connected (a short flash every 5 s) |
 | amber | connecting, give it a moment |
 | blue | waits for you: fast = join its setup WiFi, 3 blinks = log in to Tailscale |
-| red | problem: 1 blink = no WiFi, 2 = Tailscale can't be reached, 3 = login rejected, 4 = safe mode |
+| red | problem: 1 blink = no network (no WiFi, no cable), 2 = Tailscale can't be reached, 3 = login rejected, 4 = safe mode |
 | white | BOOT is held, or an update is running |
 
 On boards with a single-color light, the blinking is the same.

@@ -1,7 +1,8 @@
 /*
  * pl_board: the few board-specific facts Pilot Light needs (status LED, BOOT
  * button, which uplinks the hardware has). One definition per board in
- * src/boards/, chosen with CONFIG_PL_BOARD_*.
+ * src/boards/, chosen with CONFIG_PL_BOARD_*. A definition can list variants
+ * that pl_board_init() recognises by their Ethernet chip (docs/DESIGN.md 1).
  */
 #pragma once
 
@@ -15,10 +16,18 @@ extern "C" {
 
 /* Uplink hardware a board provides (bit mask). */
 #define PL_BOARD_UPLINK_WIFI  (1u << 0)
-#define PL_BOARD_UPLINK_ETH   (1u << 1)   /* TODO: Ethernet boards (esp_eth, EMAC or W5500) */
+#define PL_BOARD_UPLINK_ETH   (1u << 1)   /* W5500 on SPI (pl_board_t.eth) */
 
 #define PL_BOARD_GPIO_NONE    (-1)
 #define PL_BOARD_PIXELS       2
+
+/* A WIZnet W5500 Ethernet chip on SPI. */
+typedef struct {
+    int mosi, miso, sclk, cs;
+    int irq;                  /* INTn, active low */
+    int rst;                  /* RSTn, active low */
+    int spi_mhz;
+} pl_board_eth_t;
 
 typedef struct {
     const char *name;
@@ -29,13 +38,16 @@ typedef struct {
     bool button_active_low;
     bool button_pullup;       /* enable the internal pull-up */
     uint32_t uplinks;         /* PL_BOARD_UPLINK_* */
+    const pl_board_eth_t *eth;  /* NULL: no Ethernet */
 } pl_board_t;
 
-/* The board selected at build time. */
+/* The board: the one selected at build time, or after pl_board_init() the
+ * variant of it that was recognised. */
 const pl_board_t *pl_board_get(void);
 
-/* Configure the LEDs (off) and the button input. LED pins that something
- * else drives are left alone. Call once at boot. */
+/* Recognise the board variant (probing for an Ethernet chip), then
+ * configure the LEDs (off) and the button input. Pins that something else
+ * drives are left alone. Call once at boot. */
 esp_err_t pl_board_init(void);
 
 /* Status LED: 0xRRGGBB on NeoPixels, on unless 0 on a plain LED. */

@@ -19,6 +19,7 @@
 #include "nvs.h"
 #include "pl_password.h"
 #include "pl_pbkdf2.h"
+#include "pl_settings.h"
 #include "pl_ratelimit.h"
 #include "pl_web.h"
 #include "pl_web_internal.h"
@@ -178,6 +179,15 @@ static bool acceptable(const char *pw) {
         if ((unsigned char)pw[i] < 0x20 || pw[i] == 0x7f) return false;
     }
     return true;
+}
+
+bool pl_web_setup_open(void) {
+    if (!pl_settings_is_provisioned()) return true;
+    if (pl_settings_has_wifi() || !s_lock) return false;
+    lock();
+    bool generated = s_have_rec && s_rec.generated;
+    unlock();
+    return generated;
 }
 
 bool pl_web_setup_token(char out[PL_SESSION_HEX_LEN + 1]) {

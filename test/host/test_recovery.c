@@ -159,6 +159,7 @@ static void test_revert(void) {
     PL_CHECK_EQ_U(pl_revert_need_for(PL_CHANGE_LIVE), 0);
     PL_CHECK_EQ_U(pl_revert_need_for(PL_CHANGE_TS | PL_CHANGE_HOSTNAME), PL_REVERT_NEED_CONNECT);
     PL_CHECK_EQ_U(pl_revert_need_for(PL_CHANGE_UPLINK), PL_REVERT_NEED_CONNECT);
+    PL_CHECK_EQ_U(pl_revert_need_for(PL_CHANGE_ETH), PL_REVERT_NEED_CONNECT);
     PL_CHECK_EQ_U(pl_revert_need_for(PL_CHANGE_WEB), PL_REVERT_NEED_CONFIRM);
     PL_CHECK_EQ_U(pl_revert_need_for(PL_CHANGE_WEB | PL_CHANGE_TS), PL_REVERT_NEED_CONFIRM | PL_REVERT_NEED_CONNECT);
 
@@ -183,6 +184,25 @@ static void test_revert(void) {
     pl_revert_start(&r, PL_REVERT_NEED_CONNECT, 100, 180);
     PL_CHECK_EQ_U(pl_revert_step(&r, true, 50, 90, 200), PL_REVERT_WAITING);   /* uplink up from before */
     PL_CHECK_EQ_U(pl_revert_step(&r, false, 0, 110, 200), PL_REVERT_WAITING);  /* not connected */
+
+    /* a change that spares the uplink in use (WiFi settings while on Ethernet):
+     * that uplink staying in use, connected, for the settling time is enough */
+    pl_revert_start(&r, PL_REVERT_NEED_CONNECT, 100, 180);
+    PL_CHECK(!r.spares_active);
+    r.spares_active = true;
+    PL_CHECK_EQ_U(pl_revert_step(&r, true, 50, 90, 114), PL_REVERT_WAITING);
+    PL_CHECK_EQ_U(pl_revert_step(&r, true, 50, 90, 115), PL_REVERT_DONE);
+    pl_revert_start(&r, PL_REVERT_NEED_CONNECT, 100, 180);
+    r.spares_active = true;
+    PL_CHECK_EQ_U(pl_revert_step(&r, false, 0, 90, 130), PL_REVERT_WAITING);   /* not connected */
+    PL_CHECK_EQ_U(pl_revert_step(&r, true, 50, 0, 130), PL_REVERT_WAITING);    /* no uplink */
+    /* the uplink in use changed after all: settle on the new one */
+    PL_CHECK_EQ_U(pl_revert_step(&r, true, 50, 120, 130), PL_REVERT_WAITING);
+    PL_CHECK_EQ_U(pl_revert_step(&r, true, 50, 120, 135), PL_REVERT_DONE);
+    /* turning Ethernet off while WiFi stands by: the switch to WiFi counts */
+    pl_revert_start(&r, PL_REVERT_NEED_CONNECT, 100, 180);
+    PL_CHECK_EQ_U(pl_revert_step(&r, true, 50, 90, 110), PL_REVERT_WAITING);    /* still on Ethernet */
+    PL_CHECK_EQ_U(pl_revert_step(&r, true, 50, 101, 116), PL_REVERT_DONE);      /* on WiFi for 15 s */
 
     /* timeout */
     pl_revert_start(&r, PL_REVERT_NEED_CONNECT, 100, 180);
@@ -402,6 +422,19 @@ static void test_improv(void) {
     PL_CHECK_EQ_U(pl_improv_build_result(1, bs, 1, buf), 0);
 }
 
+static void test_setup_ap_wanted(void) {
+    /* no way onto the network: at once, uplink or not */
+    PL_CHECK(pl_setup_ap_wanted(false, false, 0));
+    PL_CHECK(pl_setup_ap_wanted(false, false, 1));
+    /* WiFi settings: never the setup AP */
+    PL_CHECK(!pl_setup_ap_wanted(true, true, 0));
+    PL_CHECK(!pl_setup_ap_wanted(true, true, 3600));
+    /* Ethernet only: after the grace without an uplink */
+    PL_CHECK(!pl_setup_ap_wanted(true, false, 0));
+    PL_CHECK(!pl_setup_ap_wanted(true, false, PL_SETUP_AP_GRACE_S - 1));
+    PL_CHECK(pl_setup_ap_wanted(true, false, PL_SETUP_AP_GRACE_S));
+}
+
 static void test_rescue_ap_off(void) {
     const uint32_t K = PL_RESCUE_AP_KEEP;
     /* nothing working yet: no deadline */
@@ -431,6 +464,7 @@ int main(void) {
     PL_TEST_RUN(test_ladder);
     PL_TEST_RUN(test_revert);
     PL_TEST_RUN(test_rescue_ap_off);
+    PL_TEST_RUN(test_setup_ap_wanted);
     PL_TEST_RUN(test_led);
     PL_TEST_RUN(test_improv);
     PL_TEST_DONE();

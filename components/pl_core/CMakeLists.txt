@@ -21,6 +21,7 @@ idf_component_register(
          "src/pl_doh.c"
          "src/pl_clock.c"
          "src/pl_netbrowse.c"
+         "src/pl_uplink_pick.c"
     INCLUDE_DIRS "include"
     REQUIRES microlink
 )

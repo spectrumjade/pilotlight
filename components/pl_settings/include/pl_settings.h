@@ -62,8 +62,17 @@ void pl_settings_get(pl_settings_t *out);
 /* The built-in defaults for this device (hostname from its MAC). */
 const pl_settings_t *pl_settings_defaults_get(void);
 
-/* True once at least one WiFi network is configured. */
+/* Provisioned: the current settings give the device a way onto the network
+ * (WiFi networks, or Ethernet on a board that has it; pl_settings_has_uplink). */
 bool pl_settings_is_provisioned(void);
+bool pl_settings_provisioned_by(const pl_settings_t *s);
+
+/* At least one WiFi network is configured. */
+bool pl_settings_has_wifi(void);
+
+/* The board has Ethernet (pl_board, found at start). Call before
+ * pl_recovery_boot(). */
+void pl_settings_set_eth_present(bool present);
 
 /* Apply an RFC 7396 merge-patch: validate, store, make current, and post
  * PL_SETTINGS_EVT_CHANGED. *changes gets the PL_CHANGE_* bits (0: nothing

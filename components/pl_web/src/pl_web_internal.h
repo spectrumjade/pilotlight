@@ -61,6 +61,12 @@ const char *pl_web_login(const pl_ipaddr_t *peer, const char *password, char tok
 /* Choose the first password with a token from pl_web_setup_token(), and log
  * in. ESP_ERR_NOT_FOUND: token wrong, used or expired; ESP_ERR_INVALID_ARG:
  * password not acceptable (the token stays good). */
+/* The first-setup page is offered on the rescue AP (no session needed):
+ * while the device has no way onto the network, or, on a board with
+ * Ethernet, while it has no WiFi settings and nobody has chosen the admin
+ * password yet. */
+bool pl_web_setup_open(void);
+
 esp_err_t pl_web_first_password(const char *setup, const char *password, char token_out[PL_SESSION_HEX_LEN + 1]);
 bool pl_web_password_verify(const char *password);
 /* Change the password; ends every session except keep (-1: all). */
