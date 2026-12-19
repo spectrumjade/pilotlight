@@ -52,6 +52,9 @@ commit that added Ethernet.
 - [x] A WiFi change while on Ethernet is kept 15 s later (Tailscale never drops).
 - [x] Firmware updates over Ethernet with `pl_ota_push.py`: uploaded in 12 s, confirmed (several times).
 - [x] Internal RAM with Tailscale connected: 57 KB free with Ethernet in use, 59 KB on WiFi with Ethernet off since boot (before the SPI driver left IRAM); Ethernet costs about 9 KB while on. `w5500_tsk` stack headroom about 2650 B.
+- [x] Exit-node throughput (iPhone speed test): about 2 Mbit/s over Ethernet, 6 over WiFi on the same board. Unchanged by interrupt-driven SPI transfers, 26.67 MHz SPI and cheaper log calls. Cause: bursts of large pings from a Mac get at most 12 to 14 answers over Ethernet whatever their length (the W5500's 16 KB receive buffer), 32 of 32 over WiFi. Forcing the link to 10 Mbit/s (full or half duplex) left it down on the managed switch used.
+- [x] Interrupt-driven SPI at 26.67 MHz with the bus held (0.5.1 build): Ethernet at 100 Mbit/s, no SPI errors; Ethernet off and on again over the web logs no driver error lines (log mute) and logging carries on; both changes kept; 57 KB internal RAM free with Ethernet in use and Tailscale connected.
+- [ ] `w5500_tsk` stack headroom with interrupt transfers, the task on core 1 (console `status`; the board wasn't on USB).
 - [ ] Cable only, no WiFi settings, cable pulled: the setup WiFi comes on after 20 s, offers the setup page while the admin password is still the generated one, and goes once the cable is back (a minute after, with nobody joined).
 - [ ] Improv over USB with a cable in: reports the Ethernet address (with the first-password link while the password is generated); WiFi sent over Improv while on Ethernet reports success.
 - [ ] Two networks with different DNS servers on Ethernet and WiFi: names resolve with the active uplink's servers after each switch (exit-node DNS too).

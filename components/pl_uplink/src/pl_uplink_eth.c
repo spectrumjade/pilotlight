@@ -9,6 +9,7 @@
  * so lwIP, which tries interfaces newest first, sends traffic for a subnet
  * both are on over Ethernet.
  */
+#include <stdlib.h>
 #include <string.h>
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
@@ -23,10 +24,96 @@
 #include "freertos/semphr.h"
 #include "lwip/inet.h"
 #include "pl_board.h"
+#include "pl_diag.h"
 #include "pl_fwd_guard.h"
 #include "pl_uplink.h"
 
 static const char *TAG = "pl_eth";
+
+/* ---- SPI transfers ----
+ * The stock W5500 SPI code (wiznet_common) waits for every transfer by
+ * polling, so the CPU spins while a whole frame crosses the bus (~0.5 ms at
+ * 26 MHz), in the receive task and in whichever task sends. Through the exit
+ * node every packet crosses the bus twice, and that time is taken from the
+ * WireGuard work on the same core. Here transfers longer than the SPI FIFO
+ * (64 bytes: frame data) wait on the transfer's interrupt instead, so the
+ * task sleeps meanwhile; register accesses stay polled, which is faster for
+ * a few bytes. Plugged in through the driver's custom_spi_driver hook (the
+ * idea is ESPHome's).
+ *
+ * Even so, a register access costs ~20 us of ESP-IDF driver overhead for
+ * ~1 us on the wire, and a frame needs about ten. The W5500 receives into a
+ * 16 KB buffer (its maximum); a burst of more than ~12 full frames at
+ * 100 Mbit/s overflows it before the board can read it out, and the chip
+ * drops the rest. That limits forwarded TCP (exit node, subnet routes),
+ * whose senders burst at the client's window: docs/DESIGN.md §3.2. */
+#define SPI_POLL_MAX 64
+
+typedef struct {
+    spi_device_handle_t dev;
+    SemaphoreHandle_t lock;
+} eth_spi_t;
+
+typedef struct {
+    spi_host_device_t host;
+    spi_device_interface_config_t devcfg;
+} eth_spi_cfg_t;
+
+static void *spi_init(const void *config) {
+    const eth_spi_cfg_t *c = config;
+    eth_spi_t *s = calloc(1, sizeof(*s));
+    if (!s) return NULL;
+    spi_device_interface_config_t dc = c->devcfg;
+    dc.command_bits = 16;      /* W5500 frame: 16-bit address phase ... */
+    dc.address_bits = 8;       /* ... then the 8-bit control phase */
+    s->lock = xSemaphoreCreateMutex();
+    if (!s->lock || spi_bus_add_device(c->host, &dc, &s->dev) != ESP_OK) {
+        if (s->lock) vSemaphoreDelete(s->lock);
+        free(s);
+        return NULL;
+    }
+    int khz = 0;
+    spi_device_get_actual_freq(s->dev, &khz);
+    ESP_LOGI(TAG, "W5500 SPI at %d kHz", khz);
+    /* The W5500 is alone on this bus: hold it for good, which spares each
+     * transfer the bus lock (about 8 of 27 us for a register access). */
+    spi_device_acquire_bus(s->dev, portMAX_DELAY);
+    return s;
+}
+
+static esp_err_t spi_deinit(void *ctx) {
+    eth_spi_t *s = ctx;
+    spi_device_release_bus(s->dev);
+    spi_bus_remove_device(s->dev);
+    vSemaphoreDelete(s->lock);
+    free(s);
+    return ESP_OK;
+}
+
+static esp_err_t spi_xfer(eth_spi_t *s, spi_transaction_t *t, size_t len) {
+    if (xSemaphoreTake(s->lock, pdMS_TO_TICKS(50)) != pdTRUE) return ESP_ERR_TIMEOUT;
+    esp_err_t err = len > SPI_POLL_MAX ? spi_device_transmit(s->dev, t)
+                                       : spi_device_polling_transmit(s->dev, t);
+    xSemaphoreGive(s->lock);
+    if (err != ESP_OK) ESP_LOGE(TAG, "SPI transfer failed: %s", esp_err_to_name(err));
+    return err;
+}
+
+static esp_err_t spi_write(void *ctx, uint32_t cmd, uint32_t addr, const void *data, uint32_t len) {
+    spi_transaction_t t = { .cmd = cmd, .addr = addr, .length = 8 * len, .tx_buffer = data };
+    return spi_xfer(ctx, &t, len);
+}
+
+static esp_err_t spi_read(void *ctx, uint32_t cmd, uint32_t addr, void *data, uint32_t len) {
+    /* Registers are read into the transaction itself, so that a DMA write
+     * rounded up to 4 bytes can't overrun the caller's variable. */
+    bool small = len <= 4;
+    spi_transaction_t t = { .flags = small ? SPI_TRANS_USE_RXDATA : 0, .cmd = cmd, .addr = addr,
+                            .length = 8 * len, .rx_buffer = small ? NULL : data };
+    esp_err_t err = spi_xfer(ctx, &t, len);
+    if (small && err == ESP_OK) memcpy(data, t.rx_data, len);
+    return err;
+}
 
 #define ETH_SPI_HOST  SPI2_HOST
 
@@ -58,29 +145,9 @@ static eth_t s_eth;
  * so they are held back for a moment around a deliberate stop; any other
  * error from them still shows. */
 static const char *const STOP_NOISE[] = { "w5500.mac", "esp_eth", "esp_eth.netif.netif_glue", "esp_netif_lwip" };
-#define NOISE_TAGS (sizeof(STOP_NOISE) / sizeof(STOP_NOISE[0]))
-static esp_log_level_t s_noise_level[NOISE_TAGS];
-static esp_timer_handle_t s_noise_timer;
-
-static void noise_restore(void *arg) {
-    (void)arg;
-    for (size_t i = 0; i < NOISE_TAGS; i++) esp_log_level_set(STOP_NOISE[i], s_noise_level[i]);
-}
 
 static void noise_hold(void) {
-    if (!s_noise_timer) {
-        esp_timer_create_args_t t = { .callback = noise_restore, .name = "pl_eth_log" };
-        if (esp_timer_create(&t, &s_noise_timer) != ESP_OK) return;
-    }
-    if (!esp_timer_is_active(s_noise_timer)) {
-        for (size_t i = 0; i < NOISE_TAGS; i++) {
-            s_noise_level[i] = esp_log_level_get(STOP_NOISE[i]);
-            esp_log_level_set(STOP_NOISE[i], ESP_LOG_NONE);
-        }
-    } else {
-        esp_timer_stop(s_noise_timer);
-    }
-    esp_timer_start_once(s_noise_timer, 2000 * 1000);
+    pl_diag_log_mute(STOP_NOISE, sizeof(STOP_NOISE) / sizeof(STOP_NOISE[0]), 2000);
 }
 
 static void notify(pl_uplink_cb_evt_t evt) {
@@ -129,6 +196,31 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
     }
 }
 
+/* The driver pins its receive task to the core that creates it
+ * (ETH_MAC_FLAG_PIN_TO_CORE): create it from a short task on core 1, away
+ * from tcpip and WiFi on core 0, so that it empties the W5500's small
+ * receive buffer as soon as frames arrive. */
+typedef struct {
+    eth_w5500_config_t *w;
+    eth_mac_config_t *m;
+    esp_eth_mac_t *mac;
+    TaskHandle_t caller;
+} mac_new_t;
+
+static void mac_new_task(void *arg) {
+    mac_new_t *a = arg;
+    a->mac = esp_eth_mac_new_w5500(a->w, a->m);
+    xTaskNotifyGive(a->caller);
+    vTaskDelete(NULL);
+}
+
+static esp_eth_mac_t *mac_new_on_core1(eth_w5500_config_t *w, eth_mac_config_t *m) {
+    mac_new_t a = { .w = w, .m = m, .caller = xTaskGetCurrentTaskHandle() };
+    if (xTaskCreatePinnedToCore(mac_new_task, "eth_mac_new", 4096, &a, 5, NULL, 1) != pdPASS) return NULL;
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    return a.mac;
+}
+
 /* Driver, interface and handlers, once. Lock held. */
 static esp_err_t install(void) {
     const pl_board_eth_t *p = s_eth.pins;
@@ -143,16 +235,23 @@ static esp_err_t install(void) {
     if (err != ESP_OK) return err;
     spi_device_interface_config_t dev = {
         .mode = 0,
-        .clock_speed_hz = p->spi_mhz * 1000 * 1000,
+        .clock_speed_hz = p->spi_khz * 1000,
         .queue_size = 20,
         .spics_io_num = p->cs,
     };
+    /* Read by spi_init() during esp_eth_mac_new_w5500() below. */
+    static eth_spi_cfg_t spi_cfg;
+    spi_cfg = (eth_spi_cfg_t){ .host = ETH_SPI_HOST, .devcfg = dev };
     eth_w5500_config_t w5500 = ETH_W5500_DEFAULT_CONFIG(ETH_SPI_HOST, &dev);
+    w5500.base.custom_spi_driver = (eth_spi_custom_driver_config_t){
+        .config = &spi_cfg, .init = spi_init, .deinit = spi_deinit, .read = spi_read, .write = spi_write,
+    };
     w5500.base.int_gpio_num = p->irq;
     eth_mac_config_t mac_cfg = ETH_MAC_DEFAULT_CONFIG();
     eth_phy_config_t phy_cfg = ETH_PHY_DEFAULT_CONFIG();
     phy_cfg.reset_gpio_num = p->rst;
-    esp_eth_mac_t *mac = esp_eth_mac_new_w5500(&w5500, &mac_cfg);
+    mac_cfg.flags |= ETH_MAC_FLAG_PIN_TO_CORE;   /* pinned to the creating core: */
+    esp_eth_mac_t *mac = mac_new_on_core1(&w5500, &mac_cfg);   /* core 1 */
     esp_eth_phy_t *phy = mac ? esp_eth_phy_new_w5500(&phy_cfg) : NULL;
     if (!mac || !phy) {
         if (mac) mac->del(mac);

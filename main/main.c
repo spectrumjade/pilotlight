@@ -27,6 +27,7 @@
 #include "microlink.h"
 #include "pl_board.h"
 #include "pl_console.h"
+#include "pl_cpustat.h"
 #include "pl_diag.h"
 #include "pl_exitdns.h"
 #include "pl_led.h"
@@ -167,6 +168,7 @@ static void status_loop(void) {
 void app_main(void) {
     esp_err_t err = pl_diag_log_start(LOG_RING_BYTES);
     print_banner();
+    pl_cpustat_start();
     if (err != ESP_OK) ESP_LOGE(TAG, "Log ring unavailable: %s", esp_err_to_name(err));
 
     err = init_nvs();

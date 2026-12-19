@@ -30,3 +30,10 @@ Enhancements that aren't built yet. Newest notes at the end of each item.
 - **More Ethernet boards.** Another W5500 board is a row in `pl_board` (its pins, probed at start; each
   pin set probed adds a little risk on boards that use those pins for something else). The S3 has no
   internal Ethernet MAC, so other chips (DM9051, KSZ8851SNL) would need their drivers.
+- **Faster forwarding over the W5500.** Forwarded TCP loses packets when bursts overflow the chip's
+  16 KB receive buffer (docs/DESIGN.md §3.2). Considered and set aside: pause frames sent by the
+  board (works only with switches that honour unnegotiated flow control) and clamping the TCP window
+  of forwarded connections (packet rewriting in the forwarding path, caps each connection at
+  window ÷ round-trip time). Smaller gains: register accesses without ESP-IDF's ~20 µs per-transfer
+  overhead (driving the SPI peripheral directly while holding the bus), SPI at 40 MHz if a board's
+  wiring allows.

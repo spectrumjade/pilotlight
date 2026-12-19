@@ -69,7 +69,10 @@ after changing the defaults. `managed_components/` is fetched from `dependencies
 - **Internal RAM is the scarce resource** (~55–65 KB free with Tailscale connected, less with Ethernet in use; the
   OTA confirm needs 40 KB; 8 MB PSRAM is mostly idle). Check `idf.py size` for options that put code in IRAM.
   Put buffers over a few KB in PSRAM; check stack headroom with the console `status` command
-  after changes that add work to a task.
+  after changes that add work to a task. CPU load per task: docs/BUILDING.md.
+- **Logging has no per-tag levels** (`CONFIG_LOG_TAG_LEVEL_IMPL_NONE`: with them every dropped
+  log call cost ~10 µs). `esp_log_level_set()` only works with `"*"`, and setting any other tag
+  changes the global level; hold back known noise with `pl_diag_log_mute()`.
 - **MicroLink changes** are separate, upstreamable commits on the fork's `pilotlight` branch,
   pushed there, then the submodule pointer is bumped here; update docs/MICROLINK.md. Its files use
   **CRLF** line endings: preserve them (rewriting a file with LF turns the diff into every line).

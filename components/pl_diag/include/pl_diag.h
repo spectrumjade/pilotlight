@@ -29,6 +29,13 @@ esp_err_t pl_diag_log_start(size_t ring_bytes);
  * with the ring locked: copy, don't log. Returns the number visited. */
 int pl_diag_log_read(uint32_t after, pl_logring_cb_t cb, void *ctx);
 
+/* Drop log lines from these tags, on the console and in the ring, for the
+ * next ms milliseconds (a later call replaces the earlier one). For known,
+ * harmless noise: ESP-IDF's per-tag log levels are off in this firmware
+ * (CONFIG_LOG_TAG_LEVEL_IMPL_NONE), as each suppressed log call cost ~10 us
+ * with them. tags must stay valid (a static array). */
+void pl_diag_log_mute(const char *const *tags, size_t n, uint32_t ms);
+
 /* ---- ping / TCP ---- */
 
 #define PL_DIAG_PING_MAX 10

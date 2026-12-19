@@ -61,6 +61,20 @@ python3 -m unittest discover -s test/tools        # the release tools
 
 CI runs these and the firmware build on every push.
 
+## Measuring CPU load
+
+For performance work, put these two lines in `sdkconfig.local` and delete `sdkconfig`:
+
+```
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+```
+
+The board then logs, every 5 s while a core is more than 25% busy, the load of each core and of the
+busiest tasks (`tcpip/0 70%`: pinned to core 0, 70% of it), readable on the Logs page or with
+`/api/logs`. The statistics cost about 9 KB of internal RAM, enough for an update to fail its
+40 KB check on a busy board: remove the lines again afterwards.
+
 ## Other documents
 
 - [DESIGN.md](DESIGN.md): architecture, settings, API, recovery

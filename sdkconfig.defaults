@@ -134,6 +134,12 @@ CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 # Compile every level in (+~46 KB) so the runtime device.log_level setting
 # can raise logging to debug/verbose; the default stays info.
 CONFIG_LOG_MAXIMUM_LEVEL_VERBOSE=y
+# No per-tag levels: with them, every log call below the level (all the
+# compiled-in debug/verbose ones) takes a lock and searches the tag list
+# before it is dropped, ~10 us each on paths that run per packet; without,
+# ~1 us. Only the global level (esp_log_level_set("*")) works; known noise
+# is held back with pl_diag_log_mute() instead.
+CONFIG_LOG_TAG_LEVEL_IMPL_NONE=y
 
 # mDNS (<hostname>.local): station only, buffers in PSRAM, no console commands
 CONFIG_MDNS_MAX_SERVICES=2
@@ -148,7 +154,8 @@ CONFIG_MDNS_ENABLE_CONSOLE_CLI=n
 # follow the default interface, so the active uplink's DHCP servers are used
 # (otherwise whichever uplink renewed its lease last would win).
 CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF=y
-# The SPI driver (only used for the W5500) stays in flash: its interrupt
-# handler in IRAM costs about 10 KB of internal RAM on every board. It only
-# waits during flash writes, and Ethernet frames wait in the W5500 meanwhile.
+# The SPI driver (only used for the W5500) stays in flash: in IRAM it costs
+# about 7 KB of internal RAM on every board, and measured no faster. Its
+# interrupt (frame transfers) then waits out flash writes, while Ethernet
+# frames wait in the W5500.
 CONFIG_SPI_MASTER_ISR_IN_IRAM=n

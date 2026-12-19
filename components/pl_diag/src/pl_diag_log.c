@@ -21,8 +21,37 @@ static pl_logring_t s_ring;
 static SemaphoreHandle_t s_lock;
 static vprintf_like_t s_prev;
 static char s_line[PL_LOGRING_LINE_MAX + 2];
+static const char *const *volatile s_mute_tags;
+static volatile size_t s_mute_n;
+static volatile int64_t s_mute_until;     /* esp_timer us */
+
+void pl_diag_log_mute(const char *const *tags, size_t n, uint32_t ms) {
+    s_mute_n = 0;
+    s_mute_tags = tags;
+    s_mute_until = esp_timer_get_time() + (int64_t)ms * 1000;
+    s_mute_n = n;
+}
+
+/* Only while a mute is on: format the start of the line (enough for the
+ * tag) and look at its tag. */
+static bool muted(const char *fmt, va_list ap) {
+    size_t n = s_mute_n;
+    if (!n || esp_timer_get_time() >= s_mute_until) return false;
+    char head[64];
+    va_list copy;
+    va_copy(copy, ap);
+    int len = vsnprintf(head, sizeof(head), fmt, copy);
+    va_end(copy);
+    if (len <= 0) return false;
+    size_t l = (size_t)len < sizeof(head) ? (size_t)len : sizeof(head) - 1;
+    const char *const *tags = s_mute_tags;
+    for (size_t i = 0; i < n; i++)
+        if (pl_log_line_has_tag(head, l, tags[i])) return true;
+    return false;
+}
 
 static int log_hook(const char *fmt, va_list ap) {
+    if (muted(fmt, ap)) return 0;
     va_list copy;
     va_copy(copy, ap);
     int ret = s_prev ? s_prev(fmt, ap) : vprintf(fmt, ap);

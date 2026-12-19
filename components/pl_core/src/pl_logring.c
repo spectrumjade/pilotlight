@@ -68,3 +68,20 @@ int pl_logring_read(const pl_logring_t *r, uint32_t after, pl_logring_cb_t cb, v
     }
     return visited;
 }
+
+bool pl_log_line_has_tag(const char *line, size_t len, const char *tag) {
+    const char *p = line, *end = line + len;
+    while (p + 1 < end && p[0] == '\x1b' && p[1] == '[') {    /* colour */
+        p += 2;
+        while (p < end && *p != 'm') p++;
+        if (p < end) p++;
+    }
+    while (p + 1 < end && !(p[0] == ')' && p[1] == ' ')) {    /* "W (1234) " */
+        if (*p == '\n') return false;
+        p++;
+    }
+    if (p + 1 >= end) return false;
+    p += 2;
+    size_t tl = strlen(tag);
+    return (size_t)(end - p) > tl && memcmp(p, tag, tl) == 0 && p[tl] == ':';
+}

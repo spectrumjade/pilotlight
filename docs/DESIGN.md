@@ -122,10 +122,26 @@ traffic (MicroLink rebinding to WiFi), plugging it back in none.
 MAC address: the chip's Ethernet MAC (`ESP_MAC_ETH`, base + 3); the W5500 has none of its own. While
 on it costs about 9 KB of internal RAM (driver task, DMA buffers). Stopping it makes lwIP drop its
 IPv6 multicast filters, which the W5500 can't (it always passes IPv6 multicast): those error lines
-are held back for 2 s around a deliberate stop. The SPI driver's interrupt handler stays in flash
-(`CONFIG_SPI_MASTER_ISR_IN_IRAM=n`, about 7 KB of internal RAM on every board): the W5500 driver
-only uses polling transfers, so it never runs. A future SPI device driven by interrupts would need
-it back.
+are held back for 2 s around a deliberate stop (`pl_diag_log_mute()`).
+
+- **SPI** at 26.67 MHz (80 MHz / 3, ESPHome's default for the chip). The driver's own SPI code
+  polls every transfer, so the CPU spins while a frame crosses the bus; `pl_uplink_eth.c` plugs in
+  its own (`custom_spi_driver`), which waits for transfers over 64 bytes on their interrupt instead,
+  and holds the bus for good (the W5500 is alone on it). Register accesses still cost about 20 µs of
+  ESP-IDF driver overhead each, about ten per frame. The driver's receive task runs on core 1.
+- The SPI driver stays in flash (`CONFIG_SPI_MASTER_ISR_IN_IRAM=n`): in IRAM it costs about 7 KB of
+  internal RAM on every board and measured no faster. Its interrupt then waits out flash writes.
+- **Forwarded traffic is slower than over WiFi.** The W5500 receives into a 16 KB buffer (its
+  maximum, about 11 full frames), and the board needs roughly 0.5 ms to read each frame out. Bursts
+  at 100 Mbit/s overflow the buffer and the chip drops the rest: of a burst of large pings, the
+  board answers about 12 however long the burst is (over WiFi, 32 of 32). TCP connections that
+  end at the device are unaffected (its own receive window keeps senders below that), but
+  forwarded ones (exit node, subnet routes) burst at the client's window and lose packets: about
+  2 Mbit/s through the exit node against 6 over WiFi on the same board. Ethernet stays preferred
+  for its reliability and latency; TCP copes with the losses. Not pursued: sending pause frames
+  (802.3x; the W5500 has no flow control, and whether a switch honours unnegotiated pause frames
+  depends on the switch) and clamping the TCP window of forwarded connections (rewriting packets in
+  the forwarding path, and a throughput cap of window ÷ round-trip time).
 
 **WiFi station:** up to 8 networks, tried in list order. A hidden SSID is connected to directly;
 visible ones only if a scan sees them. 30 s per attempt (association + DHCP). After every network
@@ -189,7 +205,10 @@ The device takes its tailnet IPv6 address only when it advertises an exit node o
 `ML_MAX_PEERS=64`, `ML_ADVERTISE_ROUTES=""`, `ML_ENABLE_CONFIG_HTTPD=n` (MicroLink's own web UI
 off), `ML_OTA_ROLLBACK=n` with `BOOTLOADER_APP_ROLLBACK_ENABLE=y` (our confirm logic, §7.3),
 `ML_CTRL_TLS_SUPPORT=y` (TLS compiled in, chosen at runtime), IPv6 with SLAAC, PSRAM, and every log
-level compiled in so `device.log_level` can raise it at runtime. **No credentials anywhere**;
+level compiled in so `device.log_level` can raise it at runtime, without per-tag levels
+(`LOG_TAG_LEVEL_IMPL_NONE`): with them each log call below the level, compiled in by the dozen on
+per-packet paths, took a lock and searched the tag list, about 10 µs, before being dropped (about
+1 µs now). Only the global level works; known noise is muted with `pl_diag_log_mute()`. **No credentials anywhere**;
 local build overrides go in the git-ignored `sdkconfig.local`. Defaults for an empty device are in
 the `PL_DEFAULT_*` Kconfig options (hostname prefix, max peers, web toggles).
 
@@ -830,9 +849,11 @@ Docker), with the size check, a size report and the binaries as an artifact.
   password is sent once per session, not per request.
 - **Preact + htm, vendored**, so building needs nothing beyond ESP-IDF.
 - **Serial console without a password**, since USB access already means full control.
-- **Every log level compiled in** (~46 KB) so the level can be raised at runtime for debugging.
+- **Every log level compiled in** (~46 KB) so the level can be raised at runtime for debugging, and
+  **no per-tag levels**, which made every dropped log call cost about 10 µs (§4.2).
 - **One image for Ethernet boards too**, recognised at start by the W5500's version register rather
   than a build option, so the install page and updates stay the same for every board.
 - **Ethernet preferred, WiFi standing by connected** rather than started on demand, so failover is
   a rebind, not a WiFi connection; the 10 s wait before going back to Ethernet trades a little time
-  on WiFi for not switching twice on a flapping link. Up means link and address only.
+  on WiFi for not switching twice on a flapping link. Up means link and address only. Kept
+  preferred although forwarded traffic is slower over the W5500 than over WiFi (§3.2).

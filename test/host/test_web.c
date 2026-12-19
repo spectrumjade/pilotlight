@@ -274,6 +274,22 @@ static bool collect(void *ctx, uint32_t seq, uint64_t up_ms, const char *text) {
     return c->stop_after == 0 || c->n < c->stop_after;
 }
 
+static void test_log_line_tag(void) {
+    const char *l = "W (1234) w5500.mac: IPv6 multicast";
+    PL_CHECK(pl_log_line_has_tag(l, strlen(l), "w5500.mac"));
+    PL_CHECK(!pl_log_line_has_tag(l, strlen(l), "w5500"));          /* whole tag only */
+    PL_CHECK(!pl_log_line_has_tag(l, strlen(l), "esp_eth"));
+    PL_CHECK(pl_log_line_has_tag(l, 20, "w5500.mac"));                  /* cut after the colon */
+    PL_CHECK(!pl_log_line_has_tag(l, 15, "w5500.mac"));                 /* cut inside the tag */
+    const char *c = "\x1b[0;31mE (99) esp_eth: stop\x1b[0m\n";
+    PL_CHECK(pl_log_line_has_tag(c, strlen(c), "esp_eth"));
+    const char *t = "E (12:00:01.123) esp_netif_lwip: x";                /* clock timestamps */
+    PL_CHECK(pl_log_line_has_tag(t, strlen(t), "esp_netif_lwip"));
+    const char *o = "plain text: w5500.mac: (x) ";                       /* not a log line */
+    PL_CHECK(!pl_log_line_has_tag(o, strlen(o), "w5500.mac"));
+    PL_CHECK(!pl_log_line_has_tag("", 0, "x"));
+}
+
 static void test_logring(void) {
     static uint8_t mem[1024];
     pl_logring_t r;
@@ -361,6 +377,7 @@ int main(void) {
     PL_TEST_RUN(test_ratelimit);
     PL_TEST_RUN(test_sessions);
     PL_TEST_RUN(test_logring);
+    PL_TEST_RUN(test_log_line_tag);
     PL_TEST_RUN(test_password);
     PL_TEST_DONE();
 }

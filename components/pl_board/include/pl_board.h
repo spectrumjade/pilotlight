@@ -26,7 +26,7 @@ typedef struct {
     int mosi, miso, sclk, cs;
     int irq;                  /* INTn, active low */
     int rst;                  /* RSTn, active low */
-    int spi_mhz;
+    int spi_khz;
 } pl_board_eth_t;
 
 typedef struct {

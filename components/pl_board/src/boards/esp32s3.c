@@ -31,7 +31,7 @@ const pl_board_t pl_board_def = {
 
 static const pl_board_eth_t waveshare_eth_pins = {
     .mosi = 11, .miso = 12, .sclk = 13, .cs = 14, .irq = 10, .rst = 9,
-    .spi_mhz = 20,
+    .spi_khz = 26667,       /* 80 MHz / 3, ESPHome's default for the W5500 */
 };
 
 static const pl_board_t waveshare_eth = {

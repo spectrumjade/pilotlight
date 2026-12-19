@@ -18,7 +18,9 @@ Any ESP32-S3 board with at least 8 MB of flash and 8 MB of PSRAM is supported. R
 
 **With Ethernet,** plug in a cable and the device uses it, with WiFi as a backup if you set it up too: if
 the cable or its network goes, it carries on over WiFi, and moves back to the cable 10 seconds after it
-returns. You can turn Ethernet off on the *Ethernet* page.
+returns. You can turn Ethernet off on the *Ethernet* page. One trade-off: through the exit node or a
+shared network, the Waveshare passes on traffic more slowly over Ethernet (about 2 Mbit/s) than over
+WiFi (about 6). The device's own connection, its web page and light use don't notice.
 
 ## Installing
 

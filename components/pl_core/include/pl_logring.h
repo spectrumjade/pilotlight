@@ -38,6 +38,10 @@ typedef bool (*pl_logring_cb_t)(void *ctx, uint32_t seq, uint64_t up_ms, const c
 /* Visit the lines with seq > after. Returns the number visited. */
 int pl_logring_read(const pl_logring_t *r, uint32_t after, pl_logring_cb_t cb, void *ctx);
 
+/* Whether an ESP-IDF log line ("W (1234) tag: text", possibly in colour,
+ * possibly cut short after the tag) comes from tag. */
+bool pl_log_line_has_tag(const char *line, size_t len, const char *tag);
+
 #ifdef __cplusplus
 }
 #endif
